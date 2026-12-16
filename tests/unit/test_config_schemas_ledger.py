@@ -75,3 +75,37 @@ def test_ledger_roundtrip(tmp_path):
     assert led.cache_get("k", max_age_s=-1) is None
     led.event("r", "X", "d")
     assert led.events("r", "X")[0]["detail"] == "d"
+
+
+def test_live_models_switch_to_groq_without_openai_key(monkeypatch):
+    from sector_analyst.agents.reviewer import judge_model
+
+    s = config.load_settings()
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    assert s.for_live() is s  # OpenAI key present: OpenAI models
+
+    monkeypatch.delenv("OPENAI_API_KEY")
+    g = s.for_live()
+    m = s.models.groq_fallback["model_map"]
+    assert g.models.tiers["worker"].model == m["gpt-4o-mini"] and g.models.tiers["reasoner"].model == m["gpt-4o"]
+    assert g.models.tiers["worker"].fallback_models == [m["gpt-4o"]]
+    assert g.models.embedding["model"] is None  # Groq has no embeddings: TF-IDF fallback
+    assert judge_model(type("C", (), {"settings": g})()) != g.models.tiers["reasoner"].model
+    assert s.models.tiers["worker"].model == "gpt-4o-mini"  # cached settings untouched
+
+    monkeypatch.delenv("GROQ_API_KEY")
+    assert s.for_live() is s  # no key at all: unchanged (live run then fails with "OPENAI_API_KEY is not set")
+
+
+def test_live_context_wires_groq_without_openai_key(monkeypatch, tmp_path):
+    from sector_analyst.graph.build import make_context
+    from sector_analyst.store.ledger import Ledger
+
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-test")
+    monkeypatch.setenv("TAVILY_API_KEY", "tvly-test")
+    ctx = make_context(mode="live", run_id="r", ledger=Ledger(tmp_path / "l.db"))  # no network at construction
+    g = ctx.settings.models.groq_fallback
+    assert ctx.llm._conn == {"base_url": g["base_url"], "api_key": "gsk-test"}
+    assert ctx.embedder is None and ctx.settings.models.tiers["worker"].model == g["model_map"]["gpt-4o-mini"]

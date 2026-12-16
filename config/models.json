@@ -61,6 +61,14 @@
     "text-embedding-3-small": {
       "input": null,
       "output": null
+    },
+    "llama-3.1-8b-instant": {
+      "input": null,
+      "output": null
+    },
+    "llama-3.3-70b-versatile": {
+      "input": null,
+      "output": null
     }
   },
   "search_pricing_usd_per_request": {
@@ -81,5 +89,14 @@
   "tracing": {
     "langsmith_enabled": false,
     "redact_page_text": true
+  },
+  "groq_fallback": {
+    "_note": "Live mode only: used when OPENAI_API_KEY is not set and GROQ_API_KEY is. Each OpenAI model is replaced by its mapped Groq model (Groq's OpenAI-compatible API). Groq has no embeddings API, so embeddings fall back to TF-IDF (flagged degraded). Verify the Groq model IDs and fill their pricing before the first live run.",
+    "api_key_env": "GROQ_API_KEY",
+    "base_url": "https://api.groq.com/openai/v1",
+    "model_map": {
+      "gpt-4o-mini": "llama-3.1-8b-instant",
+      "gpt-4o": "llama-3.3-70b-versatile"
+    }
   }
 }

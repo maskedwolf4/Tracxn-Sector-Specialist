@@ -154,7 +154,7 @@ def _estimate(path: str, assume_pricing: bool, mode: str, ledger_path: str | Non
     from sector_analyst.config import load_settings
     from sector_analyst.guardrails.input import read_input
 
-    s = load_settings()
+    s = load_settings().for_live() if mode == "live" else load_settings()
     rows = read_input(path)
     n = sum(1 for r in rows if not r.status)
     if s.pricing_ready():

@@ -29,9 +29,12 @@ def _classify(e: Exception) -> ProviderError:
 
 
 class OpenAILLM:
-    def __init__(self) -> None:
-        if not os.environ.get("OPENAI_API_KEY"):
-            raise RuntimeError("OPENAI_API_KEY is not set")
+    """OpenAI, or any OpenAI-compatible API (Groq) given its base_url and key variable."""
+
+    def __init__(self, base_url: str | None = None, api_key_env: str = "OPENAI_API_KEY") -> None:
+        if not os.environ.get(api_key_env):
+            raise RuntimeError(f"{api_key_env} is not set")
+        self._conn = {"base_url": base_url, "api_key": os.environ[api_key_env]} if base_url else {}
         self._clients: dict[tuple[str, float, int, float], Any] = {}
 
     def complete(
@@ -48,6 +51,7 @@ class OpenAILLM:
                 timeout=timeout,
                 max_retries=0,
                 model_kwargs={"response_format": {"type": "json_object"}},
+                **self._conn,
             )
         try:
             msg = self._clients[k].invoke([("system", system), ("user", user)])

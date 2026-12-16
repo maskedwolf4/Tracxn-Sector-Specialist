@@ -186,6 +186,8 @@ def make_context(
         on_reserve=lambda kind: ledger.add_run_call(run_id, kind),
     )
     ctx = RunContext(run_id=run_id, ledger=ledger, budget=budget, mode=mode, eval_mode=eval_mode, use_cache=use_cache)
+    if mode == "live":
+        ctx.settings = ctx.settings.for_live()  # OpenAI, or Groq when OPENAI_API_KEY is missing
     replay.wire(ctx, cassette=cassette, record=record, outage=outage)
     return ctx
 
@@ -226,7 +228,7 @@ def run_pipeline(
     review_decision={"corrections": [...]} ({} to finish). Corrections persist in corrections.json next to the ledger.
     """
     if mode == "live":
-        load_settings().pricing("live")  # refuses to start while pricing is null
+        load_settings().for_live().pricing("live")  # refuses to start while pricing is null
     ledger = Ledger(ledger_path or DEFAULT_LEDGER)
     rid = resume or run_id or new_run_id(input_path)
     if resume and ledger.get_run(resume) is None:

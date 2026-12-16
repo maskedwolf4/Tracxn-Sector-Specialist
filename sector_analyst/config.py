@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -174,10 +175,32 @@ class Settings(BaseModel):
         """Live runs refuse to start while any used model or search provider has null pricing."""
         used = {t.model for t in self.models.tiers.values() if t.model}
         used |= {m for t in self.models.tiers.values() for m in (t.candidates or [])}
-        used.add(self.models.embedding["model"])
+        if self.models.embedding.get("model"):
+            used.add(self.models.embedding["model"])
         p = self.models.pricing_usd_per_1m_tokens
         tokens_ok = all(m in p and None not in p[m].values() for m in used)
         return tokens_ok and None not in self.models.search_pricing_usd_per_request.values()
+
+    def for_live(self) -> Settings:
+        """Live provider choice: OpenAI when OPENAI_API_KEY is set, else the Groq models in models.json groq_fallback
+        when its key is set. Returns a copy; the cached settings (mock/replay/tests) never switch."""
+        g = getattr(self.models, "groq_fallback", None)
+        if os.environ.get("OPENAI_API_KEY") or not g or not os.environ.get(g["api_key_env"]):
+            return self
+        m = g["model_map"]
+        tiers = {
+            name: t.model_copy(
+                update={
+                    "provider": "groq",
+                    "model": m.get(t.model, t.model) if t.model else None,
+                    "candidates": [m.get(c, c) for c in t.candidates] if t.candidates else None,
+                    "fallback_models": [m.get(x, x) for x in t.fallback_models],
+                }
+            )
+            for name, t in self.models.tiers.items()
+        }
+        emb = {**self.models.embedding, "provider": "none", "model": None}
+        return self.model_copy(update={"models": self.models.model_copy(update={"tiers": tiers, "embedding": emb})})
 
     def pricing(self, mode: str) -> tuple[dict[str, dict[str, float]], dict[str, float]]:
         """Token and search pricing. Non-live modes use the clearly-labelled mock pricing file."""

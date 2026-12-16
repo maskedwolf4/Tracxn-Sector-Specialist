@@ -273,8 +273,10 @@ def wire(
     if mode == "live":
         from sector_analyst.tools import providers as live
 
+        g = ctx.settings.models.groq_fallback
+        groq = ctx.settings.models.tiers["worker"].provider == "groq"  # set by Settings.for_live
         ctx.llm, ctx.transport, ctx.resolve, ctx.extract = (
-            live.OpenAILLM(),
+            live.OpenAILLM(g["base_url"], g["api_key_env"]) if groq else live.OpenAILLM(),
             live.HttpxTransport(),
             live.dns_resolve,
             live.tavily_extract,
@@ -297,7 +299,8 @@ def wire(
     if mode == "live":
         from sector_analyst.tools import providers as live
 
-        ctx.embedder = live.OpenAIEmbedder(ctx.settings.models.embedding["model"])
+        model = ctx.settings.models.embedding["model"]
+        ctx.embedder = live.OpenAIEmbedder(model) if model else None  # None (Groq): TF-IDF fallback, degraded
     else:  # shortcut: offline modes embed locally (deterministic, free), so cassettes need no embedding entries
         from sector_analyst.tools.embed import HashingEmbedder
 
