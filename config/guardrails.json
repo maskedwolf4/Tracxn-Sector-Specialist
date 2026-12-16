@@ -1,0 +1,181 @@
+{
+  "version": 1,
+  "_note": "Thresholds are initial hypotheses. Do not edit to make a gate pass; record evidence in PROGRESS.md and ask the user.",
+
+  "input": {
+    "allowed_extensions": [".xlsx", ".csv"],
+    "max_file_mb": 10,
+    "max_rows_default": 1000,
+    "max_rows_hard": 2000,
+    "max_name_length": 120,
+    "name_column_candidates": ["name", "company", "company_name", "startup", "startup_name"],
+    "hint_columns": {
+      "website": ["website", "url", "domain"],
+      "country": ["country", "hq_country"]
+    },
+    "strip_control_chars": true,
+    "normalize_unicode": "NFKC"
+  },
+
+  "dedupe": {
+    "fuzzy_threshold": 0.93
+  },
+
+  "injection": {
+    "wrap_tag": "untrusted_source",
+    "max_page_chars": 12000,
+    "max_pages_per_company": 6,
+    "action_on_detect": "drop_source_and_flag",
+    "reason_code": "INJECTION_DETECTED",
+    "patterns": [
+      "ignore (all |any )?(previous|prior|above) (instructions|prompts)",
+      "disregard (the |all )?(previous|prior|above|system)",
+      "you are now",
+      "new instructions?:",
+      "system prompt",
+      "act as (an? )?(?!analyst)",
+      "reveal (your|the) (prompt|instructions|api key)",
+      "rate this company (10|ten)",
+      "<\\s*/?\\s*(system|assistant)\\s*>"
+    ],
+    "strip_html_elements": ["script", "style", "noscript", "template", "iframe"],
+    "strip_hidden_text": true
+  },
+
+  "ssrf": {
+    "allowed_schemes": ["http", "https"],
+    "block_private_ranges": true,
+    "blocked_hosts": ["localhost", "metadata.google.internal", "169.254.169.254"],
+    "max_redirects": 3,
+    "timeout_s": 10,
+    "max_bytes": 2000000,
+    "allowed_content_types": ["text/html", "text/plain", "application/xhtml+xml"],
+    "respect_robots_txt": true,
+    "user_agent": "SectorAnalystAgent/0.1 (research prototype)"
+  },
+
+  "identity": {
+    "min_confidence_ok": 0.75,
+    "min_confidence_review": 0.5,
+    "ambiguity_margin": 0.15,
+    "domain_must_resolve": true,
+    "stop_spending_when_unresolvable": true
+  },
+
+  "grounding": {
+    "quote_match_min_ratio": 0.85,
+    "min_independent_domains": 2,
+    "min_evidence_per_field": 1,
+    "null_on_ungrounded": true,
+    "inferable_fields": ["customer_type", "revenue_model"],
+    "founded_year_min": 1990,
+    "funding_min_usd": 0,
+    "confidence_weights": {
+      "identity": 0.4,
+      "grounded_field_coverage": 0.4,
+      "source_independence": 0.2
+    },
+    "min_confidence_ok": 0.6
+  },
+
+  "scores": {
+    "allow_insufficient_data": true,
+    "min_evidence_items": {
+      "sustainability": 2,
+      "market_size": 1,
+      "capital_efficiency": 1,
+      "differentiation": 1,
+      "traction": 1,
+      "risk_profile": 1
+    },
+    "market_size_requires_cited_source": true,
+    "min_subscores_for_composite": 4
+  },
+
+  "budget": {
+    "per_run": {
+      "max_cost_usd": 25.0,
+      "max_llm_calls": 20000,
+      "max_searches": 5000,
+      "max_wall_minutes": 240
+    },
+    "per_company": {
+      "max_cost_usd": 0.15,
+      "max_llm_calls": 25,
+      "max_searches": 8,
+      "max_fetches": 6,
+      "max_wall_seconds": 180
+    },
+    "warn_at_fraction": 0.8,
+    "on_company_exceed": "mark_skipped_budget",
+    "on_run_exceed": "stop_and_write_partial",
+    "require_confirmation_above_estimated_usd": 5.0,
+    "estimate_tolerance_fraction": 0.25
+  },
+
+  "loops": {
+    "max_stage_retries": 2,
+    "max_reviewer_loops": 1,
+    "recursion_limit_base": 100,
+    "recursion_limit_per_shard": 6
+  },
+
+  "scale": {
+    "shard_size": 25,
+    "max_concurrent_companies": 8,
+    "provider_limits": {
+      "_note": "Placeholders. Tune to your account tier.",
+      "openai": { "requests_per_min": 300, "tokens_per_min": 150000 },
+      "tavily": { "requests_per_min": 60 }
+    },
+    "random_seed": 42
+  },
+
+  "run_gate": {
+    "min_sample_size_for_gate": 20,
+    "max_unresolvable_fraction": 0.4,
+    "action_ui": "pause",
+    "action_cli": "abort_with_partial"
+  },
+
+  "cache": {
+    "search_ttl_days": 14,
+    "fetch_ttl_days": 7,
+    "llm_ttl_days": 90,
+    "embedding_ttl_days": 365,
+    "key_includes": ["kind", "normalized_input", "prompt_version", "model_id", "params"]
+  },
+
+  "taxonomy": {
+    "max_depth": 4,
+    "max_children_per_node": 12,
+    "single_pass_max_companies": 150,
+    "cluster_k_formula": "ceil(sqrt(N))",
+    "cluster_k_bounds": [8, 60],
+    "medoids_per_cluster": 5,
+    "singleton_ratio_warn": 0.15,
+    "max_leaf_share": 0.25,
+    "two_stage_classification_above_leaves": 60,
+    "cohesion_outlier_z": -2.0
+  },
+
+  "classification": {
+    "min_confidence": 0.6,
+    "knn_k": 5,
+    "knn_disagree_action": "second_pass_strong_model",
+    "unclassified_leaf_id": "unclassified"
+  },
+
+  "excel": {
+    "sanitize_prefixes": ["=", "+", "-", "@", "\t", "\r"],
+    "sanitize_prefix_char": "'",
+    "max_cell_chars": 32000,
+    "opinion_label": "AI-generated, unverified. Verify before investing decisions.",
+    "insufficient_data_text": "Insufficient data"
+  },
+
+  "privacy": {
+    "collect_personal_contact_details": false,
+    "founder_fields": ["name", "public_role"]
+  }
+}

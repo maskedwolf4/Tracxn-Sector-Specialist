@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "_note": "Last-resort fallback taxonomy and default skeleton. Two levels (Industry > Market). The real taxonomy is proposed from the batch, edited by the user, and frozen. 'unclassified' must always exist.",
+  "nodes": [
+    {
+      "id": "technology",
+      "name": "Technology",
+      "children": [
+        { "id": "technology.enterprise_software", "name": "Enterprise Software", "definition": "Software sold to businesses for operations, analytics or workflow" },
+        { "id": "technology.developer_tools", "name": "Developer Tools & Infrastructure", "definition": "Tools, APIs and infrastructure used by software engineers" },
+        { "id": "technology.ai_ml", "name": "AI / ML Platforms & Applications", "definition": "Products whose core value comes from machine learning models" },
+        { "id": "technology.cybersecurity", "name": "Cybersecurity", "definition": "Products that protect systems, data or identities" }
+      ]
+    },
+    {
+      "id": "fintech",
+      "name": "Financial Services",
+      "children": [
+        { "id": "fintech.payments", "name": "Payments", "definition": "Payment processing, acceptance and money movement" },
+        { "id": "fintech.lending", "name": "Lending & Credit", "definition": "Consumer or business lending, credit scoring and BNPL" },
+        { "id": "fintech.insurance_wealth", "name": "Insurance & Wealth", "definition": "Insurtech, investing and wealth management" },
+        { "id": "fintech.banking_infra", "name": "Banking Infrastructure & Compliance", "definition": "Banking-as-a-service, KYC, accounting and finance operations tools" }
+      ]
+    },
+    {
+      "id": "healthcare",
+      "name": "Healthcare",
+      "children": [
+        { "id": "healthcare.digital_health", "name": "Digital Health", "definition": "Software and services for patients and providers" },
+        { "id": "healthcare.biotech", "name": "Biotech & Therapeutics", "definition": "Drug discovery and therapeutics development" },
+        { "id": "healthcare.medtech", "name": "MedTech & Diagnostics", "definition": "Medical devices and diagnostics" },
+        { "id": "healthcare.services", "name": "Healthcare Services", "definition": "Delivery of care, clinics and care coordination" }
+      ]
+    },
+    {
+      "id": "consumer",
+      "name": "Consumer",
+      "children": [
+        { "id": "consumer.apps_social", "name": "Consumer Apps & Social", "definition": "Consumer software, social and media products" },
+        { "id": "consumer.commerce", "name": "E-commerce & Marketplaces", "definition": "Online retail, D2C brands and marketplaces" },
+        { "id": "consumer.food", "name": "FoodTech", "definition": "Food delivery, cloud kitchens, food products and restaurant tech" },
+        { "id": "consumer.travel_mobility", "name": "Travel & Mobility", "definition": "Travel, transport and consumer mobility" }
+      ]
+    },
+    {
+      "id": "industrials",
+      "name": "Industrials & Climate",
+      "children": [
+        { "id": "industrials.robotics_manufacturing", "name": "Robotics & Manufacturing", "definition": "Automation, robotics and manufacturing technology" },
+        { "id": "industrials.logistics", "name": "Logistics & Supply Chain", "definition": "Freight, warehousing and supply chain software" },
+        { "id": "industrials.energy_climate", "name": "Energy & Climate", "definition": "Energy generation, storage and climate technology" },
+        { "id": "industrials.real_estate_construction", "name": "Real Estate & Construction", "definition": "Property technology and construction technology" }
+      ]
+    },
+    {
+      "id": "education_gov",
+      "name": "Education & Public Sector",
+      "children": [
+        { "id": "education_gov.education", "name": "Education", "definition": "Edtech for learners, schools and workforce training" },
+        { "id": "education_gov.government_defense", "name": "Government & Defense", "definition": "Products sold primarily to public-sector or defense buyers" }
+      ]
+    },
+    {
+      "id": "unclassified",
+      "name": "Unclassified",
+      "children": []
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+"""L5 budgets: hard per-run and per-company caps on cost, calls, searches, fetches and wall time."""
+
+from __future__ import annotations
+
+import threading
+import time
+from collections import defaultdict
+from dataclasses import dataclass, field
+from typing import Any
+
+from sector_analyst.config import load_settings
+
+
+class BudgetExceeded(Exception):
+    def __init__(self, scope: str, what: str, company_id: str | None = None):
+        super().__init__(f"{scope} budget exceeded: {what}")
+        self.scope, self.what, self.company_id = scope, what, company_id
+
+
+_KIND_LIMIT = {"llm": "max_llm_calls", "search": "max_searches", "fetch": "max_fetches"}
+
+
+@dataclass
+class _Counter:
+    cost: float = 0.0
+    tokens: int = 0
+    calls: dict[str, int] = field(default_factory=lambda: defaultdict(int))
+    started: float = field(default_factory=time.monotonic)
+
+
+class Budget:
+    """Check (`reserve`) before every external call, then `charge` the actual cost."""
+
+    def __init__(self, max_cost_usd: float | None = None, clock: Any = time.monotonic,
+                 spent_cost: float = 0.0, spent_by_company: dict[str, float] | None = None):
+        b = load_settings().guardrails.budget
+        self.run_limits = b.per_run.model_copy()
+        if max_cost_usd is not None:
+            self.run_limits.max_cost_usd = max_cost_usd
+        self.co_limits = b.per_company
+        self.clock = clock
+        self._lock = threading.Lock()
+        self.run = _Counter(cost=spent_cost, started=clock())
+        self.companies: dict[str, _Counter] = defaultdict(lambda: _Counter(started=clock()))
+        for cid, c in (spent_by_company or {}).items():
+            if cid:
+                self.companies[cid] = _Counter(cost=c, started=clock())
+        self.stopped = False
+
+    def start_company(self, company_id: str) -> None:
+        with self._lock:
+            self.companies[company_id].started = self.clock()
+
+    def _check(self, scope: str, ctr: _Counter, limits: Any, kind: str, est: float, cid: str | None) -> None:
+        if ctr.cost + est > limits.max_cost_usd + 1e-12:
+            raise BudgetExceeded(scope, "max_cost_usd", cid)
+        lim_name = _KIND_LIMIT.get(kind)
+        lim = getattr(limits, lim_name, None) if lim_name else None
+        if lim is not None and ctr.calls[kind] + 1 > lim:
+            raise BudgetExceeded(scope, lim_name or kind, cid)
+        wall = (limits.max_wall_minutes * 60) if limits.max_wall_minutes else limits.max_wall_seconds
+        if wall and self.clock() - ctr.started > wall:
+            raise BudgetExceeded(scope, "wall_time", cid)
+
+    def reserve(self, company_id: str | None, kind: str, est_cost: float = 0.0) -> None:
+        with self._lock:
+            if self.stopped:
+                raise BudgetExceeded("run", "stopped", company_id)
+            try:
+                self._check("run", self.run, self.run_limits, kind, est_cost, company_id)
+            except BudgetExceeded:
+                self.stopped = True
+                raise
+            if company_id:
+                self._check("company", self.companies[company_id], self.co_limits, kind, est_cost, company_id)
+            self.run.calls[kind] += 1
+            if company_id:
+                self.companies[company_id].calls[kind] += 1
+
+    def charge(self, company_id: str | None, cost: float, tokens: int = 0) -> None:
+        with self._lock:
+            self.run.cost += cost
+            self.run.tokens += tokens
+            if company_id:
+                self.companies[company_id].cost += cost
+                self.companies[company_id].tokens += tokens
+
+    def remaining_run_usd(self) -> float:
+        return self.run_limits.max_cost_usd - self.run.cost

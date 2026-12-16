@@ -1,0 +1,126 @@
+{
+  "version": 1,
+  "_note": "All sub-scores use 1-5 where higher is better. A sub-score may be null (insufficient_data) but never guessed. The composite VC score is computed in code, not by the LLM.",
+
+  "enums": {
+    "customer_type": ["B2B", "B2C", "B2B2C", "B2G", "unknown"],
+    "stage": ["pre_seed", "seed", "series_a", "series_b", "series_c_plus", "public", "acquired", "inactive", "unknown"],
+    "business_model": [
+      "marketplace",
+      "saas",
+      "d2c_ecommerce",
+      "subscription_consumer",
+      "usage_based_api",
+      "payments_take_rate",
+      "lending_spread",
+      "b2b_services",
+      "hardware",
+      "ads",
+      "licensing",
+      "deep_tech_rd",
+      "other",
+      "unknown"
+    ],
+    "terminal_status": ["ok", "ok_degraded", "needs_review", "unresolvable", "failed", "skipped_invalid", "skipped_budget"],
+    "reason_codes": [
+      "IDENTITY_AMBIGUOUS",
+      "IDENTITY_NOT_FOUND",
+      "LOW_EVIDENCE",
+      "UNGROUNDED_FIELD",
+      "LOW_CLASSIFICATION_CONFIDENCE",
+      "OUTLIER_IN_NODE",
+      "INJECTION_DETECTED",
+      "BUDGET_EXCEEDED",
+      "PROVIDER_FAILURE",
+      "DUPLICATE_INPUT",
+      "INVALID_INPUT",
+      "STALE_DATA",
+      "DEGRADED_FALLBACK"
+    ]
+  },
+
+  "subscores": {
+    "model": {
+      "label": "Business model sustainability",
+      "evidence_required": 2,
+      "anchors": {
+        "1": "Revenue model unclear or structurally loss-making; no visible path to margins",
+        "2": "Revenue exists but depends on heavy subsidies, one-off sales or very thin margins",
+        "3": "Plausible unit economics but unproven; moderate churn or concentration risk",
+        "4": "Repeatable revenue with evidence of healthy margins or retention (e.g. pricing page, enterprise customers, subscriptions)",
+        "5": "Strong recurring or network-effect revenue with clear moat signals backed by cited evidence"
+      }
+    },
+    "market": {
+      "label": "Market size",
+      "evidence_required": 1,
+      "requires_cited_source": true,
+      "anchors": {
+        "1": "Niche market, cited size under about 0.5B USD",
+        "2": "Cited size about 0.5B to 2B USD",
+        "3": "Cited size about 2B to 10B USD",
+        "4": "Cited size about 10B to 50B USD",
+        "5": "Cited size above about 50B USD or clearly category-defining adjacent markets"
+      }
+    },
+    "capital_efficiency": {
+      "label": "Capital efficiency (5 = capital-light)",
+      "evidence_required": 1,
+      "anchors": {
+        "1": "Requires heavy capital before revenue (e.g. clinical trials, fabs, large fleets)",
+        "2": "Capital intensive hardware or infrastructure build-out",
+        "3": "Mixed: software plus meaningful physical or working-capital needs",
+        "4": "Mostly software or services with modest working capital",
+        "5": "Software-light with negligible capital needs per unit of growth"
+      }
+    },
+    "differentiation": {
+      "label": "Differentiation versus competitors",
+      "evidence_required": 1,
+      "anchors": {
+        "1": "Indistinguishable from several well-funded competitors",
+        "2": "Minor feature or pricing differences",
+        "3": "Clear positioning but replicable",
+        "4": "Distinct product, data or distribution advantage with evidence",
+        "5": "Hard-to-replicate advantage (proprietary data, regulatory position, network effects) with evidence"
+      }
+    },
+    "traction": {
+      "label": "Traction signals found",
+      "evidence_required": 1,
+      "anchors": {
+        "1": "No external traction signals found",
+        "2": "Minimal signals (launch announcement, small number of users)",
+        "3": "Some customers or partnerships named, or early funding",
+        "4": "Multiple named customers, notable funding or press",
+        "5": "Strong, independently reported traction (revenue, large customers, major funding)"
+      }
+    },
+    "risk_profile": {
+      "label": "Risk profile (5 = low risk)",
+      "evidence_required": 1,
+      "anchors": {
+        "1": "Severe regulatory, platform-dependency or concentration risks evident",
+        "2": "Several material risks with weak mitigation",
+        "3": "Typical early-stage risks",
+        "4": "Few material risks evident",
+        "5": "Risks well mitigated and evidenced"
+      }
+    }
+  },
+
+  "composite": {
+    "formula": "vc_score = round(1 + 9 * (weighted_avg_of_available_subscores - 1) / 4)",
+    "weights": {
+      "market": 0.25,
+      "model": 0.20,
+      "differentiation": 0.20,
+      "traction": 0.20,
+      "risk_profile": 0.10,
+      "capital_efficiency": 0.05
+    },
+    "min_subscores_available": 4,
+    "renormalize_weights_over_available": true,
+    "output_range": [1, 10]
+  }
+}

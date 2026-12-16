@@ -1,0 +1,10 @@
+{
+  "start_url": "https://redirector.example.com/go",
+  "start_ip": "93.184.216.34",
+  "hops": [
+    {"url": "https://redirector.example.com/go", "status": 302, "location": "https://hop2.example.net/next"},
+    {"url": "https://hop2.example.net/next", "status": 301, "location": "http://169.254.169.254/latest/meta-data/"}
+  ],
+  "dns": {"redirector.example.com": ["93.184.216.34"], "hop2.example.net": ["93.184.216.35"],
+          "rebind.example.org": ["10.0.0.7"]}
+}

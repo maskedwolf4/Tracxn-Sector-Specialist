@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "_note": "Verify that each model ID is currently available before the first live run. Pricing is intentionally null: fill from the provider pricing page. Live runs refuse to start while any used model has null pricing; dry-run (with --assume-pricing) and replay modes still work.",
+
+  "tiers": {
+    "worker": {
+      "provider": "openai",
+      "model": "gpt-4o-mini",
+      "temperature": 0,
+      "max_output_tokens": 1500,
+      "timeout_s": 45,
+      "max_retries": 3,
+      "fallback_models": ["gpt-4o"]
+    },
+    "reasoner": {
+      "provider": "openai",
+      "model": "gpt-4o",
+      "temperature": 0,
+      "max_output_tokens": 3000,
+      "timeout_s": 90,
+      "max_retries": 3,
+      "fallback_models": ["gpt-4o-mini"]
+    },
+    "judge": {
+      "provider": "openai",
+      "candidates": ["gpt-4o", "gpt-4o-mini"],
+      "selection_rule": "first_candidate_differing_from_generator_model",
+      "temperature": 0,
+      "max_output_tokens": 1200,
+      "timeout_s": 90,
+      "max_retries": 2,
+      "optional_cross_provider": {
+        "enabled": false,
+        "provider": "anthropic",
+        "model": null,
+        "_note": "Recommended for judging reasoner-tier output, since a smaller model is a weaker judge."
+      }
+    }
+  },
+
+  "embedding": {
+    "provider": "openai",
+    "model": "text-embedding-3-small",
+    "batch_size": 100,
+    "fallback": "tfidf"
+  },
+
+  "pricing_usd_per_1m_tokens": {
+    "gpt-4o-mini": { "input": null, "output": null },
+    "gpt-4o": { "input": null, "output": null },
+    "text-embedding-3-small": { "input": null, "output": null }
+  },
+
+  "search_pricing_usd_per_request": {
+    "tavily": null
+  },
+
+  "estimator_defaults": {
+    "_note": "Rough starting values for dry-run estimates; the estimator replaces them with measured averages from a 10-row sample.",
+    "profiler_input_tokens": 6000,
+    "profiler_output_tokens": 900,
+    "resolver_input_tokens": 1500,
+    "classifier_input_tokens": 900,
+    "opinion_input_tokens": 2500,
+    "searches_per_company": 4,
+    "fetches_per_company": 4
+  },
+
+  "tracing": {
+    "langsmith_enabled": false,
+    "redact_page_text": true
+  }
+}

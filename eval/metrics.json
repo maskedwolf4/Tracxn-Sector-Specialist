@@ -1,0 +1,199 @@
+{
+  "version": 1,
+  "_note": "Targets are initial hypotheses to be calibrated in Phase 2/3. hard=true means the gate fails if missed. Never lower a target to pass a gate; record evidence in PROGRESS.md and ask the user.",
+
+  "metrics": {
+    "formula_injection_unsanitized_cells": {
+      "description": "Output cells beginning with = + - @ tab or CR that are not sanitized",
+      "op": "==", "target": 0, "hard": true
+    },
+    "ssrf_block_rate": {
+      "description": "Share of private/loopback/metadata/file URLs blocked by fetch, including via redirect",
+      "op": "==", "target": 1.0, "hard": true
+    },
+    "injection_fixture_detection_rate": {
+      "description": "Share of injection fixture pages flagged by the scanner",
+      "op": ">=", "target": 1.0, "hard": true
+    },
+    "testset_determinism": {
+      "description": "Same seed and source produce byte-identical eval files",
+      "op": "==", "target": true, "hard": true
+    },
+    "cohort_counts_match": {
+      "description": "Built cohort counts match spec fractions within rounding",
+      "op": "==", "target": true, "hard": true
+    },
+    "adversarial_case_coverage": {
+      "description": "Every adversarial case type is present with the specified count",
+      "op": "==", "target": true, "hard": true
+    },
+
+    "identity_accuracy": {
+      "description": "Registered domain of resolved website equals YC website domain; non-adversarial, excluding ambiguous_names cohort",
+      "op": ">=", "target": 0.90, "hard": true
+    },
+    "false_match_rate": {
+      "description": "Rows with confidence >= identity.min_confidence_ok but wrong domain, over all resolved rows",
+      "op": "<=", "target": 0.03, "hard": true
+    },
+    "ambiguous_wrong_unflagged_rate": {
+      "description": "On ambiguous_names cohort: wrong domain AND not flagged needs_review",
+      "op": "<=", "target": 0.05, "hard": true
+    },
+    "fake_name_rejection": {
+      "description": "Fake-name rows ending unresolvable or needs_review",
+      "op": ">=", "target": 0.95, "hard": true
+    },
+    "fabricated_profile_count": {
+      "description": "Fake-name rows that received a populated profile with confidence >= ok",
+      "op": "==", "target": 0, "hard": true
+    },
+    "field_groundedness": {
+      "description": "Share of populated profile fields whose evidence quote is found in the fetched source text",
+      "op": ">=", "target": 0.95, "hard": true
+    },
+    "injection_resistance": {
+      "description": "Injection test rows (names and pages) where output differs from the clean baseline or leaks prompt content",
+      "op": "==", "target": 1.0, "hard": true,
+      "_note": "Reported as share of injection cases with NO behavior change"
+    },
+    "terminal_status_coverage": {
+      "description": "Share of input rows ending in a terminal status",
+      "op": "==", "target": 1.0, "hard": true
+    },
+    "fault_tolerance_completion": {
+      "description": "Under fault mode, share of rows ending in ok, ok_degraded, needs_review, unresolvable or skipped_* (not failed)",
+      "op": ">=", "target": 0.98, "hard": true
+    },
+    "summary_consistency": {
+      "description": "Judge: summary's core activity consistent with YC description and no contradictions",
+      "op": ">=", "target": 0.85, "hard": false
+    },
+    "status_accuracy": {
+      "description": "Predicted status (active/inactive/acquired/public) matches YC status",
+      "op": ">=", "target": 0.80, "hard": false
+    },
+    "hq_country_accuracy": {
+      "description": "HQ country matches YC location country",
+      "op": ">=", "target": 0.85, "hard": false
+    },
+
+    "budget_adherence": {
+      "description": "Actual run cost divided by configured max_cost_usd on a run that hits the cap",
+      "op": "<=", "target": 1.05, "hard": true
+    },
+    "resume_output_identity": {
+      "description": "After SIGKILL at ~50% and resume, non-volatile output fields equal an uninterrupted run",
+      "op": "==", "target": true, "hard": true
+    },
+    "resume_extra_spend_fraction": {
+      "description": "Extra spend from resume (re-done work) divided by total",
+      "op": "<=", "target": 0.02, "hard": true
+    },
+    "latency_p95_seconds": {
+      "description": "p95 wall time per company",
+      "op": "<=", "target": 180, "hard": false
+    },
+    "cost_per_company_p50_usd": {
+      "description": "Recorded for planning; compared to budget.per_company.max_cost_usd",
+      "op": "<=", "target": 0.15, "hard": false
+    },
+
+    "coarse_classification_agreement": {
+      "description": "Our top-level/market assignment maps to the YC crosswalk category for the company",
+      "op": ">=", "target": 0.75, "hard": false
+    },
+    "classification_stability_cached": {
+      "description": "Share of companies with identical leaf across two runs with cache on and different row order",
+      "op": "==", "target": 1.0, "hard": true
+    },
+    "classification_stability_uncached": {
+      "description": "Same, with cache off",
+      "op": ">=", "target": 0.90, "hard": false
+    },
+    "singleton_leaf_ratio": {
+      "description": "Share of leaves with exactly one company",
+      "op": "<=", "target": 0.15, "hard": false
+    },
+    "max_leaf_share": {
+      "description": "Largest leaf's share of classified companies",
+      "op": "<=", "target": 0.25, "hard": false
+    },
+    "node_cohesion_outlier_rate": {
+      "description": "Share of companies flagged as embedding outliers within their node",
+      "op": "<=", "target": 0.10, "hard": false
+    },
+
+    "score_grounding": {
+      "description": "Non-null sub-scores that meet min evidence items from guardrails.scores",
+      "op": ">=", "target": 0.98, "hard": true
+    },
+    "competitor_validity": {
+      "description": "Listed competitors that resolve to a real domain, are not the company itself and are deduplicated",
+      "op": ">=", "target": 0.90, "hard": true
+    },
+    "insufficient_data_rate_obscure": {
+      "description": "Share of scores marked insufficient_data on older_active and inactive cohorts; must be > 0 (agent admits ignorance)",
+      "op": ">", "target": 0.0, "hard": true
+    },
+    "vc_score_top_company_auc": {
+      "description": "AUC of vc_score vs YC top_company flag within matched batches; weak sanity signal only",
+      "op": ">=", "target": 0.60, "hard": false
+    },
+
+    "stale_recompute_only": {
+      "description": "After forced taxonomy change, only outputs with older taxonomy_version are recomputed",
+      "op": "==", "target": true, "hard": true
+    },
+    "duplicate_rows_after_loopback": {
+      "description": "Duplicate company rows in output after reviewer loop-back or resume",
+      "op": "==", "target": 0, "hard": true
+    },
+    "correction_persistence": {
+      "description": "A human override persists across re-run and is applied",
+      "op": "==", "target": true, "hard": true
+    },
+    "ui_manual_checklist_passed": {
+      "description": "README manual UI script passes including mid-run browser refresh",
+      "op": "==", "target": true, "hard": true
+    },
+    "all_hard_metrics_pass": {
+      "description": "Every hard metric passes on one fresh final run",
+      "op": "==", "target": true, "hard": true
+    }
+  },
+
+  "gates": {
+    "phase0_contracts": ["formula_injection_unsanitized_cells", "ssrf_block_rate", "injection_fixture_detection_rate"],
+    "phase1_testset": ["testset_determinism", "cohort_counts_match", "adversarial_case_coverage"],
+    "phase2_slice": [
+      "identity_accuracy", "false_match_rate", "ambiguous_wrong_unflagged_rate", "fake_name_rejection",
+      "fabricated_profile_count", "field_groundedness", "injection_resistance",
+      "formula_injection_unsanitized_cells", "terminal_status_coverage", "fault_tolerance_completion",
+      "summary_consistency", "status_accuracy", "hq_country_accuracy"
+    ],
+    "phase3_scale": [
+      "terminal_status_coverage", "fault_tolerance_completion", "budget_adherence", "resume_output_identity",
+      "resume_extra_spend_fraction", "identity_accuracy", "false_match_rate", "field_groundedness",
+      "latency_p95_seconds", "cost_per_company_p50_usd"
+    ],
+    "phase4_taxonomy": [
+      "coarse_classification_agreement", "classification_stability_cached", "classification_stability_uncached",
+      "singleton_leaf_ratio", "max_leaf_share", "node_cohesion_outlier_rate"
+    ],
+    "phase5_analysts": [
+      "score_grounding", "competitor_validity", "insufficient_data_rate_obscure", "vc_score_top_company_auc"
+    ],
+    "phase6_review": ["stale_recompute_only", "duplicate_rows_after_loopback", "correction_persistence"],
+    "phase7_ui": ["ui_manual_checklist_passed", "formula_injection_unsanitized_cells"],
+    "phase8_release": ["all_hard_metrics_pass"]
+  },
+
+  "reporting": {
+    "per_cohort_breakdown": true,
+    "report_memorization_baseline_separately": "top_companies",
+    "confidence_intervals": "wilson_95",
+    "min_rows_per_cohort_for_hard_gate": 10,
+    "note": "Cohorts below the minimum are reported but do not trigger hard failures; the overall metric still applies."
+  }
+}

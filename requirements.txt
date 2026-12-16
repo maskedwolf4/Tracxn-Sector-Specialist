@@ -1,0 +1,41 @@
+# Unpinned on purpose. After the first successful install run: pip freeze > requirements.lock
+# and commit the lock file. Verify APIs against the installed versions before use.
+
+# Orchestration
+langgraph
+langgraph-checkpoint-sqlite
+langchain-core
+langchain-openai
+langchain-tavily
+
+# Data
+pandas
+openpyxl
+numpy
+scikit-learn
+pydantic>=2
+rapidfuzz
+tldextract
+
+# Web
+httpx
+beautifulsoup4
+trafilatura
+# Search fallback: package was renamed; install whichever is current (ddgs or duckduckgo-search)
+ddgs
+
+# Resilience
+tenacity
+
+# UI
+streamlit
+plotly
+
+# Config and env
+python-dotenv
+
+# Testing
+pytest
+pytest-asyncio
+respx
+ruff

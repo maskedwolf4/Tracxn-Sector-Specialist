@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "_note": "PLACEHOLDER prices used ONLY for cost accounting in mock/replay/fault modes and `estimate --assume-pricing`. Not real provider prices. Live runs use config/models.json pricing and refuse to start while it is null.",
+  "tokens_usd_per_1m": {
+    "gpt-4o-mini": { "input": 0.15, "output": 0.6 },
+    "gpt-4o": { "input": 2.5, "output": 10.0 },
+    "text-embedding-3-small": { "input": 0.02, "output": 0.0 }
+  },
+  "search_usd_per_request": { "tavily": 0.008 }
+}

@@ -1,0 +1,167 @@
+{
+  "version": 1,
+  "_note": "Consumed by resilience/fallback.py. Each chain is tried in order. A step is retried per its retry policy on the listed error classes, then the runner moves to the next step. Any step with degraded=true marks the result degraded and records the reason code.",
+
+  "error_classes": ["timeout", "http_429", "http_5xx", "connection_error", "schema_validation_error", "empty_result"],
+
+  "chains": {
+    "search": [
+      {
+        "name": "tavily",
+        "retry": { "max_attempts": 3, "backoff_s": [1, 2, 4], "jitter": true },
+        "retry_on": ["timeout", "http_429", "http_5xx", "connection_error"]
+      },
+      {
+        "name": "duckduckgo",
+        "retry": { "max_attempts": 2, "backoff_s": [2, 4], "jitter": true },
+        "retry_on": ["timeout", "http_429", "http_5xx", "connection_error", "empty_result"],
+        "degraded": true,
+        "reason_code": "DEGRADED_FALLBACK"
+      },
+      {
+        "name": "stale_cache",
+        "max_age_days": 30,
+        "degraded": true,
+        "reason_code": "STALE_DATA"
+      },
+      {
+        "name": "website_only",
+        "degraded": true,
+        "reason_code": "PROVIDER_FAILURE",
+        "cap_confidence": 0.6
+      }
+    ],
+
+    "fetch": [
+      {
+        "name": "httpx",
+        "retry": { "max_attempts": 2, "backoff_s": [1, 3], "jitter": true },
+        "retry_on": ["timeout", "http_5xx", "connection_error"]
+      },
+      {
+        "name": "tavily_extract",
+        "retry": { "max_attempts": 2, "backoff_s": [1, 3], "jitter": true },
+        "retry_on": ["timeout", "http_429", "http_5xx"],
+        "degraded": true,
+        "reason_code": "DEGRADED_FALLBACK"
+      },
+      {
+        "name": "search_snippets_only",
+        "degraded": true,
+        "reason_code": "LOW_EVIDENCE",
+        "cap_confidence": 0.5
+      }
+    ],
+
+    "llm_structured": [
+      {
+        "name": "primary_model",
+        "retry": { "max_attempts": 3, "backoff_s": [1, 2, 4], "jitter": true },
+        "retry_on": ["timeout", "http_429", "http_5xx", "connection_error"]
+      },
+      {
+        "name": "repair_prompt",
+        "max_attempts": 1,
+        "include_validation_error": true,
+        "retry_on": ["schema_validation_error"]
+      },
+      {
+        "name": "fallback_model",
+        "source": "models.json tier.fallback_models",
+        "retry": { "max_attempts": 2, "backoff_s": [2, 4], "jitter": true },
+        "degraded_if": "fallback_is_weaker_than_primary",
+        "reason_code": "DEGRADED_FALLBACK"
+      },
+      {
+        "name": "json_mode_manual_parse",
+        "max_attempts": 1,
+        "degraded": true,
+        "reason_code": "DEGRADED_FALLBACK"
+      },
+      {
+        "name": "fail",
+        "status": "failed",
+        "reason_code": "PROVIDER_FAILURE"
+      }
+    ],
+
+    "embeddings": [
+      {
+        "name": "openai_embeddings",
+        "retry": { "max_attempts": 3, "backoff_s": [1, 2, 4], "jitter": true },
+        "retry_on": ["timeout", "http_429", "http_5xx", "connection_error"]
+      },
+      {
+        "name": "tfidf_sklearn",
+        "degraded": true,
+        "reason_code": "DEGRADED_FALLBACK"
+      }
+    ],
+
+    "identity_resolution": [
+      {
+        "name": "domain_match",
+        "requires": "identity_confidence >= identity.min_confidence_ok"
+      },
+      {
+        "name": "name_only_low_confidence",
+        "requires": "identity_confidence >= identity.min_confidence_review",
+        "status": "needs_review",
+        "reason_code": "IDENTITY_AMBIGUOUS",
+        "degraded": true
+      },
+      {
+        "name": "unresolvable",
+        "status": "unresolvable",
+        "reason_code": "IDENTITY_NOT_FOUND",
+        "stop_spending": true
+      }
+    ],
+
+    "taxonomy_proposal": [
+      { "name": "llm_single_pass", "applies_when": "N <= taxonomy.single_pass_max_companies" },
+      { "name": "cluster_then_label", "degraded": false },
+      {
+        "name": "seed_taxonomy",
+        "source": "config/taxonomy_seed.json",
+        "degraded": true,
+        "reason_code": "DEGRADED_FALLBACK"
+      }
+    ],
+
+    "classification": [
+      { "name": "primary_classifier" },
+      {
+        "name": "strong_model_second_pass",
+        "triggers": ["confidence < classification.min_confidence", "knn_disagreement"]
+      },
+      {
+        "name": "unclassified",
+        "leaf_id": "unclassified",
+        "status": "needs_review",
+        "reason_code": "LOW_CLASSIFICATION_CONFIDENCE"
+      }
+    ],
+
+    "excel_write": [
+      { "name": "full_workbook" },
+      { "name": "partial_workbook", "degraded": true, "reason_code": "DEGRADED_FALLBACK" },
+      { "name": "csv_json_sidecar", "degraded": true, "reason_code": "DEGRADED_FALLBACK" }
+    ]
+  },
+
+  "circuit_breaker": {
+    "per_provider": true,
+    "window_calls": 20,
+    "min_calls_before_evaluating": 10,
+    "error_rate_open": 0.5,
+    "open_duration_s": 60,
+    "half_open_probe_calls": 2
+  },
+
+  "run_level": {
+    "all_providers_open_action": "stop_and_write_partial",
+    "max_consecutive_failed_companies": 25,
+    "on_abort": ["mark_remaining_rows_with_reason", "write_partial_workbook", "write_run_report"]
+  }
+}
