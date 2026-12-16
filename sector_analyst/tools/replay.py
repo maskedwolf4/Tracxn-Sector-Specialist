@@ -294,6 +294,14 @@ def wire(
         ctx.search = {"tavily": SearchTape(tape), "duckduckgo": SearchTape(tape)}
     else:
         raise ValueError(f"unknown mode {mode}")
+    if mode == "live":
+        from sector_analyst.tools import providers as live
+
+        ctx.embedder = live.OpenAIEmbedder(ctx.settings.models.embedding["model"])
+    else:  # shortcut: offline modes embed locally (deterministic, free), so cassettes need no embedding entries
+        from sector_analyst.tools.embed import HashingEmbedder
+
+        ctx.embedder = HashingEmbedder()
     if record and cassette is not None and mode in ("mock", "live"):
         tape = Cassette(cassette)
         ctx.extras["cassette"] = tape

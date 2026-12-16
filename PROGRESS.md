@@ -11,7 +11,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 1 | YC test data and eval harness | done | pass (mock, synthetic source) | 2026-12-16 |
 | 2 | Thin vertical slice | done | pass (replay/fault/mock) | 2026-12-16 |
 | 3 | Scale layer | done | pass (replay/fault/outage) | 2026-12-16 |
-| 4 | Industry, taxonomy, classification | not started | — | — |
+| 4 | Industry, taxonomy, classification | done | pass (mock/replay) | 2026-12-16 |
 | 5 | Business model, competitors, opinion | not started | — | — |
 | 6 | Review loop and feedback memory | not started | — | — |
 | 7 | Streamlit UI and full workbook | not started | — | — |
@@ -27,7 +27,7 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 - [ ] Run `python -m sector_analyst.cli build-testset --source url` once to download the real yc-oss data (free, no key) and re-run the gates on it; all current numbers use the offline synthetic stand-in
 - [ ] Hand-label ~30 summary/truth pairs for judge calibration (Phase 1): `cli judge-pairs` (Phase 2) writes `eval/data/judge_calibration_todo.json`; set `human: true/false` and save as `eval/judge_calibration.json`. Until then `summary_consistency` is informational (uncalibrated)
 - [ ] Live gate runs (never run here): `eval --set dev --mode live` (Phase 2) and `eval --set standard --mode live` (Phase 3) once keys and pricing are set
-- [ ] Approve the frozen taxonomy on the dev set (Phase 4)
+- [ ] Approve the frozen taxonomy on the dev set (Phase 4): `run eval/data/dev_input.xlsx -o dev.xlsx --review-taxonomy`, edit `runs/<run_id>/taxonomy_proposed.json`, then `approve-taxonomy <run_id> --file ...`
 - [ ] Config pattern `act as (an? )?(?!analyst)` in `guardrails.json` also matches "act as an analyst" (regex backtracking). Suggest `act as (?!an? analyst)(an? )?`. Not changed (user-owned config).
 
 ## Decisions log
@@ -57,6 +57,15 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | `gate 3` always re-records the scale cassette; 1,000-row gate runs use an explicit `--max-cost 60` (`SCALE_RUN_MAX_COST_USD`) | at placeholder prices the default $25 cap stops a 1,000-row run at ~750 rows (identity_accuracy then reads 0.81 because skipped rows have no domain). The cap itself is tested by a separate budget run at 1/3 of baseline spend |
 | 2026-12-16 | Dedupe compares the distinctive core name within equal descriptor words (`split_key`) | "Verium Robotics" vs "Vexium Robotics" were merged as fuzzy duplicates |
 | 2026-12-16 | `Ledger.company()` single-row lookup | flagging companies scanned all rows (O(N²) at 1,000 rows) |
+| 2026-12-16 | Taxonomy review is a LangGraph `interrupt` in `taxonomy_review`, enabled by `run --review-taxonomy` (SqliteSaver `checkpoints.db` next to the ledger); resume with `approve-taxonomy RUN_ID [--file edited.json]` (`Command(resume=...)`). Without the flag the proposal is auto-frozen | CLI/eval runs are unattended; the UI (Phase 7) uses the interrupt |
+| 2026-12-16 | QA refine is automatic (drop empty leaves, fold singleton *sub*-leaves, split oversized leaves via seeded k-means + labeler), bumps the version, does not re-interrupt; whole markets with one company are kept | folding a one-company market into a sibling market mislabels it just to improve a ratio |
+| 2026-12-16 | `taxonomy` state key has two sequential writers: `taxonomy_review` (first freeze) and `taxonomy_qa` (refined version) | refine must bump the version; nodes never run in parallel |
+| 2026-12-16 | Classification results are reused by the input hash of the taxonomy version they were decided under; resume keeps the frozen/refined line via a `taxonomy_origin` record | resume after a refine re-froze the proposal as v3 and re-billed classification (caught by `test_resume_does_not_rebill_reduce_stages`) |
+| 2026-12-16 | kNN check is leave-one-out over all primary results (not "already classified" neighbours) | order-dependent kNN would break `classification_stability_cached` |
+| 2026-12-16 | Offline embeddings: deterministic `HashingEmbedder` stands in for `text-embedding-3-small`; TF-IDF is the degraded fallback; live uses `OpenAIEmbedder` | no embedding cassette needed; same chain shape as live |
+| 2026-12-16 | Cards (which quote web text) go to global LLM steps as `<untrusted_source>` blocks (`CardDoc`), never in the payload | hard rule 3 |
+| 2026-12-16 | Per-company wall-clock budget restarts per stage (`budget.start_company`) | reduce stages run minutes after the map step; the 180 s per-company clock would otherwise trip |
+| 2026-12-16 | `config/scoring.json` gained `taxonomy_qa.near_duplicate_cosine` (informational report only) | guardrail audit forbids hardcoded thresholds |
 
 ## Deviations from plan
 | Date | What changed | Why | Approved by |
@@ -126,6 +135,20 @@ Command: `python -m sector_analyst.cli gate 3` → `GATE PASS` (report `eval/rep
 | cost_per_company_p50_usd | <= 0.15 | 0.0326 | 1000 | no | PASS |
 
 Status counts — baseline: ok 867 / needs_review 100 / ok_degraded 33. Fault (timeout 647, 429 356, 5xx 268, empty search 154, malformed JSON 68 injected): 18 failed. Tavily outage: 508 failed (run-level outage abort after 25 consecutive failures; rest terminal), OpenAI outage: 1000 failed (abort), budget run: 663 `skipped_budget`. Sharding: `test_send_fanout_bounded_by_shard_size` (≤25 Sends per superstep). Worker/status API: `test_worker_status_api`. Slow test `test_kill_and_resume_dev` passes.
+
+### Phase 4 — `phase4_taxonomy` (mock/replay, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 4` → `GATE PASS` (report `eval/reports/20261216_085810_gate_phase4_mock+replay.json`). Standard set (250): mock+record, replay, shuffled row order in the same ledger (cache on), shuffled in a fresh ledger with cache off. pytest 106 passed (17 new Phase 4 tests).
+
+| Metric (mock) | Target | Value | n | Hard | Pass |
+|---|---|---|---|---|---|
+| coarse_classification_agreement | >= 0.75 | 0.932 [0.894, 0.957] | 250 | no | PASS (vs DRAFT crosswalk) |
+| classification_stability_cached | == 1.0 | 1.0 | 250 | yes | PASS |
+| classification_stability_uncached | >= 0.9 | 1.0 | 250 | no | PASS (trivial offline: mock LLM is deterministic) |
+| singleton_leaf_ratio | <= 0.15 | 0.0 | 16 leaves | no | PASS |
+| max_leaf_share | <= 0.25 | 0.184 | 244 | no | PASS |
+| node_cohesion_outlier_rate | <= 0.1 | 0.037 | 244 | no | PASS |
+
+Checks: taxonomy v1 via `cluster_then_label` (N=250 > 150), 16 leaves, 6 unclassified (`needs_review` + `LOW_CLASSIFICATION_CONFIDENCE`), replay leaf agreement 1.0. On the 60-row dev set the single-pass path ran and QA refined v1 → v2, reclassifying only the 7 affected companies. Interrupt → edit → approve covered by `test_review_interrupt_then_approve_with_edit`; invalid edits rejected (`test_invalid_edit_is_rejected_and_proposal_kept`).
 
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |

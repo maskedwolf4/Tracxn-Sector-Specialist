@@ -1,0 +1,118 @@
+{
+ "set": "gate_phase4",
+ "mode": "mock/replay",
+ "gate": "phase4_taxonomy",
+ "metrics": {
+  "coarse_classification_agreement": {
+   "value": 0.932,
+   "n": 250,
+   "target": 0.75,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.8938,
+    0.9571
+   ],
+   "mode": "mock"
+  },
+  "singleton_leaf_ratio": {
+   "value": 0.0,
+   "n": 16,
+   "target": 0.15,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.0,
+    0.1936
+   ],
+   "mode": "mock"
+  },
+  "max_leaf_share": {
+   "value": 0.1844,
+   "n": 244,
+   "target": 0.25,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.1408,
+    0.2378
+   ],
+   "mode": "mock"
+  },
+  "node_cohesion_outlier_rate": {
+   "value": 0.0369,
+   "n": 244,
+   "target": 0.1,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.0195,
+    0.0686
+   ],
+   "mode": "mock"
+  },
+  "classification_stability_cached": {
+   "value": 1.0,
+   "n": 250,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "classification_stability_uncached": {
+   "value": 1.0,
+   "n": 250,
+   "target": 0.9,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "mode": "mock"
+  }
+ },
+ "checks": {
+  "replay_leaf_agreement": 1.0,
+  "replay_n": 250,
+  "taxonomy_version": 1,
+  "taxonomy_source": "cluster_then_label",
+  "qa": {
+   "taxonomy_version": 1,
+   "classified": 244,
+   "unclassified": 6,
+   "leaves_total": 16,
+   "leaves_nonempty": 16,
+   "singleton_leaf_ratio": 0.0,
+   "max_leaf_share": 0.1844,
+   "node_cohesion_outlier_rate": 0.0369,
+   "near_duplicates_across_leaves": 0,
+   "oversized": [],
+   "passed": true,
+   "loops": 0,
+   "pending_reclassify": false
+  },
+  "taxonomy_events": [
+   [
+    "TAXONOMY_FROZEN",
+    "v1 (cluster_then_label) -> /home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216-085536-f4b917/taxonomy_v1.json"
+   ]
+  ],
+  "status_counts": {
+   "needs_review": 26,
+   "ok": 221,
+   "ok_degraded": 3
+  },
+  "spend": {
+   "cost_usd": 8.50344789,
+   "tokens": 902913,
+   "calls": 1813
+  }
+ },
+ "reports": [
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_085624_standard_mock.json",
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_085651_standard_replay.json"
+ ]
+}

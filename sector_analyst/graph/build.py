@@ -8,29 +8,29 @@ The RunContext (ledger, budget, providers) is closed over by node functions; it 
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from langgraph.graph import END, START, StateGraph
-from langgraph.types import Send
+from langgraph.types import Command, Send
 
 from sector_analyst.agents import excel_writer
 from sector_analyst.config import ROOT, load_settings
+from sector_analyst.graph import reduce_taxonomy
 from sector_analyst.graph.company_subgraph import process_company
 from sector_analyst.graph.state import GraphState
 from sector_analyst.guardrails.budget import Budget
 from sector_analyst.guardrails.input import read_input
 from sector_analyst.models.schemas import TERMINAL, InputRow
 from sector_analyst.runtime import RunContext
+from sector_analyst.store import taxonomy as tax_store
 from sector_analyst.store.ledger import Ledger
 from sector_analyst.tools import replay
 
 DEFAULT_LEDGER = ROOT / "runs" / "ledger.db"
-# Reduce stages appended by later phases: (node_name, factory(ctx) -> node_fn)
-REDUCE_STAGES: list[tuple[str, Callable[[RunContext], Callable[[GraphState], dict[str, Any]]]]] = []
 
 
 def build_graph(
@@ -38,7 +38,6 @@ def build_graph(
     input_path: str | Path,
     out_path: str | Path,
     checkpointer: Any = None,
-    stages: list[tuple[str, Callable]] | None = None,
 ) -> Any:
     s = ctx.settings.guardrails
     shard_size = int(s.scale["shard_size"])
@@ -129,12 +128,7 @@ def build_graph(
     g.add_conditional_edges("shard_dispatcher", route_shard, ["company", "finalize_map"])
     g.add_edge("company", "shard_commit")
     g.add_edge("shard_commit", "shard_dispatcher")
-    prev = "finalize_map"
-    for name, factory in REDUCE_STAGES if stages is None else stages:
-        g.add_node(name, factory(ctx))
-        g.add_edge(prev, name)
-        prev = name
-    g.add_edge(prev, "excel_writer")
+    reduce_taxonomy.add_to_graph(g, ctx, "finalize_map", "excel_writer")
     g.add_edge("excel_writer", END)
     return g.compile(checkpointer=checkpointer)
 
@@ -204,9 +198,15 @@ def run_pipeline(
     use_cache: bool = True,
     quality_gate: bool = True,
     checkpointer: Any = None,
-    stages: list[tuple[str, Callable]] | None = None,
+    review_taxonomy: bool = False,
+    taxonomy_decision: dict[str, Any] | None = None,
 ) -> str:
-    """Run the full graph; returns the run_id. The workbook is always written (partial on abort)."""
+    """Run the full graph; returns the run_id. The workbook is always written (partial on abort).
+
+    review_taxonomy: pause at taxonomy_review (LangGraph interrupt, SQLite checkpointer next to the ledger);
+    the run ends with status `awaiting_taxonomy_review`. Resume it with resume=RUN_ID and
+    taxonomy_decision={"nodes": [...]} (edited tree) or {} (approve as proposed).
+    """
     if mode == "live":
         load_settings().pricing("live")  # refuses to start while pricing is null
     ledger = Ledger(ledger_path or DEFAULT_LEDGER)
@@ -228,7 +228,16 @@ def run_pipeline(
         use_cache=use_cache,
     )
     ctx.extras["quality_gate"] = quality_gate
-    graph = build_graph(ctx, input_path, out_path, checkpointer=checkpointer, stages=stages)
+    ctx.extras["review_taxonomy"] = review_taxonomy or taxonomy_decision is not None
+    conn = None
+    if ctx.extras["review_taxonomy"] and checkpointer is None:
+        import sqlite3
+
+        from langgraph.checkpoint.sqlite import SqliteSaver
+
+        conn = sqlite3.connect(str(Path(ledger.path).with_name("checkpoints.db")), check_same_thread=False)
+        checkpointer = SqliteSaver(conn)
+    graph = build_graph(ctx, input_path, out_path, checkpointer=checkpointer)
     n_work = len(read_input(input_path))
     s = ctx.settings.guardrails
     limit = (
@@ -241,7 +250,15 @@ def run_pipeline(
         "configurable": {"thread_id": rid},
     }
     try:
-        final = graph.invoke({"run_id": rid}, config)
+        start: Any = Command(resume=taxonomy_decision) if taxonomy_decision is not None else {"run_id": rid}
+        final = graph.invoke(start, config)
+        if final.get("__interrupt__"):
+            proposed = final["__interrupt__"][0].value.get("proposed")
+            path = tax_store.run_dir(ctx) / "taxonomy_proposed.json"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(proposed, indent=2))
+            ledger.set_run(rid, status="awaiting_taxonomy_review", meta={"proposed_taxonomy": str(path)})
+            return rid
         status = "aborted" if final.get("aborted") else "completed"
         ledger.set_run(
             rid,
@@ -259,6 +276,8 @@ def run_pipeline(
         raise
     finally:
         ledger.close()
+        if conn is not None:
+            conn.close()
     return rid
 
 
