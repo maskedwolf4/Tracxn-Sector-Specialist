@@ -74,9 +74,8 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
     _, prices = ctx.settings.pricing(ctx.mode)
     # one logical search: counted once against the cap however it is served (cache, retries, fallbacks), so a
     # warm cache never changes the path a company takes (resume identity)
-    ctx.budget.reserve(
-        company_id, "search", 0.0 if hit is not None else max([p or 0.0 for p in prices.values()] or [0.0])
-    )
+    est = 0.0 if hit is not None else max([p or 0.0 for p in prices.values()] or [0.0])
+    ctx.budget.reserve(company_id, "search", est)
     if hit is not None:
         return SearchResult(hit, True, step="cache")
 
