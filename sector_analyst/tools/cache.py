@@ -9,12 +9,17 @@ import hashlib
 import json
 from typing import Any
 
-_TTL_KEY = {"search": "search_ttl_days", "fetch": "fetch_ttl_days", "llm": "llm_ttl_days",
-            "embedding": "embedding_ttl_days"}
+_TTL_KEY = {
+    "search": "search_ttl_days",
+    "fetch": "fetch_ttl_days",
+    "llm": "llm_ttl_days",
+    "embedding": "embedding_ttl_days",
+}
 
 
-def make_key(kind: str, normalized_input: Any, prompt_version: str = "", model_id: str = "",
-             params: dict[str, Any] | None = None) -> str:
+def make_key(
+    kind: str, normalized_input: Any, prompt_version: str = "", model_id: str = "", params: dict[str, Any] | None = None
+) -> str:
     blob = json.dumps([kind, normalized_input, prompt_version, model_id, params or {}], sort_keys=True, default=str)
     return f"{kind}:{hashlib.sha256(blob.encode()).hexdigest()}"
 

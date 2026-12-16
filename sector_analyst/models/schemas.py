@@ -96,8 +96,18 @@ class CompanyProfile(BaseModel):
 
 
 PROFILE_FIELDS = [
-    "canonical_name", "website", "summary", "hq_country", "hq_city", "founded_year", "products",
-    "customer_type", "revenue_model", "stage", "funding_total_usd", "founders",
+    "canonical_name",
+    "website",
+    "summary",
+    "hq_country",
+    "hq_city",
+    "founded_year",
+    "products",
+    "customer_type",
+    "revenue_model",
+    "stage",
+    "funding_total_usd",
+    "founders",
 ]
 
 

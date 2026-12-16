@@ -85,15 +85,26 @@ def _cost(ctx: Any, model: str, tin: int, tout: int) -> float:
     return (tin * p["input"] + tout * p["output"]) / 1_000_000
 
 
-def structured(ctx: Any, *, agent: str, schema: type[BaseModel], payload: dict[str, Any],
-               sources: list[Any] | None = None, tier: str = "worker", company_id: str | None = None,
-               model: str | None = None, use_cache: bool = True) -> LLMResult:
+def structured(
+    ctx: Any,
+    *,
+    agent: str,
+    schema: type[BaseModel],
+    payload: dict[str, Any],
+    sources: list[Any] | None = None,
+    tier: str = "worker",
+    company_id: str | None = None,
+    model: str | None = None,
+    use_cache: bool = True,
+) -> LLMResult:
     version, prompt = load_prompt(agent)
     tcfg = ctx.settings.models.tiers[tier]
     primary = model or tcfg.model or (tcfg.candidates or [None])[0]
     fallback = next((m for m in tcfg.fallback_models if m != primary), None)
-    system = (f"{prompt}\n\nReturn ONLY one JSON object that validates against this JSON schema:\n"
-              f"{json.dumps(schema.model_json_schema(), sort_keys=True)}")
+    system = (
+        f"{prompt}\n\nReturn ONLY one JSON object that validates against this JSON schema:\n"
+        f"{json.dumps(schema.model_json_schema(), sort_keys=True)}"
+    )
     user = build_user_message(payload, sources)
     params = {"temperature": tcfg.temperature, "max_tokens": tcfg.max_output_tokens, "schema": schema.__name__}
     key = cache.make_key("llm", user, version, primary, params)
@@ -101,8 +112,15 @@ def structured(ctx: Any, *, agent: str, schema: type[BaseModel], payload: dict[s
         hit = cache.get(ctx, "llm", key)
         if hit is not None:
             try:
-                return LLMResult(schema.model_validate(hit["value"]), True, hit.get("degraded", False),
-                                 hit.get("reason_codes", []), hit.get("step"), hit.get("model"), cached=True)
+                return LLMResult(
+                    schema.model_validate(hit["value"]),
+                    True,
+                    hit.get("degraded", False),
+                    hit.get("reason_codes", []),
+                    hit.get("step"),
+                    hit.get("model"),
+                    cached=True,
+                )
             except ValidationError:
                 pass
 
@@ -116,8 +134,17 @@ def structured(ctx: Any, *, agent: str, schema: type[BaseModel], payload: dict[s
         if "openai" in ctx.limiters:
             ctx.limiters["openai"].acquire()
         resp: LLMResponse = ctx.llm.complete(
-            m, system, user_text, agent=agent, temperature=tcfg.temperature, max_tokens=tcfg.max_output_tokens,
-            timeout=tcfg.timeout_s, prompt_version=version, repair=repair, base_user=user)
+            m,
+            system,
+            user_text,
+            agent=agent,
+            temperature=tcfg.temperature,
+            max_tokens=tcfg.max_output_tokens,
+            timeout=tcfg.timeout_s,
+            prompt_version=version,
+            repair=repair,
+            base_user=user,
+        )
         c = _cost(ctx, m, resp.input_tokens, resp.output_tokens)
         ctx.budget.charge(company_id, c, resp.input_tokens + resp.output_tokens)
         ctx.ledger.add_spend(ctx.run_id, company_id, "llm", c, resp.input_tokens + resp.output_tokens)
@@ -137,7 +164,7 @@ def structured(ctx: Any, *, agent: str, schema: type[BaseModel], payload: dict[s
     def repair() -> BaseModel:
         if not raws or not errors:
             raise ProviderError("empty_result", "nothing to repair")
-        note = (f"\n\nYour previous reply was invalid:\n{errors[-1]}\nReturn corrected JSON only.")
+        note = f"\n\nYour previous reply was invalid:\n{errors[-1]}\nReturn corrected JSON only."
         return call(primary, user + note, repair=True)
 
     def manual_parse() -> BaseModel:
@@ -158,8 +185,14 @@ def structured(ctx: Any, *, agent: str, schema: type[BaseModel], payload: dict[s
     breakers = {"primary_model": ctx.breaker(f"llm:{primary}")}
     if fallback:
         breakers["fallback_model"] = ctx.breaker(f"llm:{fallback}")
-    res = run_chain("llm_structured", steps, breakers=breakers, sleep=ctx.sleep, rng=ctx.rng,
-                    on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage=agent))
+    res = run_chain(
+        "llm_structured",
+        steps,
+        breakers=breakers,
+        sleep=ctx.sleep,
+        rng=ctx.rng,
+        on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage=agent),
+    )
     used_model = fallback if res.step == "fallback_model" else primary
     degraded = res.degraded
     reasons = list(res.reason_codes)
@@ -168,11 +201,23 @@ def structured(ctx: Any, *, agent: str, schema: type[BaseModel], payload: dict[s
         reasons.append("DEGRADED_FALLBACK")
     if not res.ok:
         ctx.event("LLM_FAILED", f"{agent}: {res.errors[-3:]}", company_id=company_id, stage=agent, level="warning")
-        return LLMResult(None, False, True, reasons or ["PROVIDER_FAILURE"], res.step, used_model,
-                         spent["cost"], spent["tokens"])
-    out = LLMResult(res.value, True, degraded, sorted(set(reasons)), res.step, used_model, spent["cost"],
-                    spent["tokens"])
+        return LLMResult(
+            None, False, True, reasons or ["PROVIDER_FAILURE"], res.step, used_model, spent["cost"], spent["tokens"]
+        )
+    out = LLMResult(
+        res.value, True, degraded, sorted(set(reasons)), res.step, used_model, spent["cost"], spent["tokens"]
+    )
     if use_cache:
-        cache.put(ctx, "llm", key, {"value": res.value.model_dump(mode="json"), "degraded": degraded,
-                                    "reason_codes": out.reason_codes, "step": res.step, "model": used_model})
+        cache.put(
+            ctx,
+            "llm",
+            key,
+            {
+                "value": res.value.model_dump(mode="json"),
+                "degraded": degraded,
+                "reason_codes": out.reason_codes,
+                "step": res.step,
+                "model": used_model,
+            },
+        )
     return out

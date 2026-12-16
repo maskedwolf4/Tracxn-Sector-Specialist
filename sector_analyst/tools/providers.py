@@ -34,15 +34,21 @@ class OpenAILLM:
             raise RuntimeError("OPENAI_API_KEY is not set")
         self._clients: dict[tuple[str, float, int, float], Any] = {}
 
-    def complete(self, model: str, system: str, user: str, *, temperature: float, max_tokens: int,
-                 timeout: float, **_: Any) -> LLMResponse:
+    def complete(
+        self, model: str, system: str, user: str, *, temperature: float, max_tokens: int, timeout: float, **_: Any
+    ) -> LLMResponse:
         from langchain_openai import ChatOpenAI
 
         k = (model, temperature, max_tokens, timeout)
         if k not in self._clients:
-            self._clients[k] = ChatOpenAI(model=model, temperature=temperature, max_tokens=max_tokens,
-                                          timeout=timeout, max_retries=0,
-                                          model_kwargs={"response_format": {"type": "json_object"}})
+            self._clients[k] = ChatOpenAI(
+                model=model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                timeout=timeout,
+                max_retries=0,
+                model_kwargs={"response_format": {"type": "json_object"}},
+            )
         try:
             msg = self._clients[k].invoke([("system", system), ("user", user)])
         except Exception as e:  # mapped to an error class for the fallback chain
@@ -63,8 +69,10 @@ class TavilySearchProvider:
             out = TavilySearch(max_results=max_results).invoke({"query": query})
         except Exception as e:
             raise _classify(e) from e
-        return [{"url": r.get("url"), "title": r.get("title"), "snippet": r.get("content")}
-                for r in (out or {}).get("results", [])]
+        return [
+            {"url": r.get("url"), "title": r.get("title"), "snippet": r.get("content")}
+            for r in (out or {}).get("results", [])
+        ]
 
 
 def tavily_extract(url: str) -> str:

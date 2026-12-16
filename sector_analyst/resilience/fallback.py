@@ -29,11 +29,16 @@ class ChainResult:
     step_cfg: dict[str, Any] = field(default_factory=dict)
 
 
-def run_chain(chain: str, steps: dict[str, Callable[[], Any]], *,
-              breakers: dict[str, CircuitBreaker] | None = None,
-              sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
-              cfg: list[dict[str, Any]] | None = None,
-              on_event: Callable[[str, str], None] | None = None) -> ChainResult:
+def run_chain(
+    chain: str,
+    steps: dict[str, Callable[[], Any]],
+    *,
+    breakers: dict[str, CircuitBreaker] | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+    rng: random.Random | None = None,
+    cfg: list[dict[str, Any]] | None = None,
+    on_event: Callable[[str, str], None] | None = None,
+) -> ChainResult:
     spec = cfg if cfg is not None else load_settings().fallbacks.chains[chain]
     res = ChainResult()
     for step in spec:

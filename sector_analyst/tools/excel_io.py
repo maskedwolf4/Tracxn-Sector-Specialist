@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import datetime as _dt
 import json
+import re
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -33,8 +35,9 @@ def read_table(path: str | Path) -> tuple[list[str], list[dict[str, Any]]]:
     return header, [dict(zip(header, r, strict=False)) for r in rows[1:]]
 
 
-def write_names(path: str | Path, names: list[Any], header: str = "name",
-                extra: dict[str, list[Any]] | None = None) -> None:
+def write_names(
+    path: str | Path, names: list[Any], header: str = "name", extra: dict[str, list[Any]] | None = None
+) -> None:
     """Write a simple input sheet (used by the test-set builder). Names are written as data cells."""
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -50,6 +53,27 @@ def write_names(path: str | Path, names: list[Any], header: str = "name",
     wb.properties.creator = "sector_analyst"
     wb.properties.created = wb.properties.modified = _EPOCH
     wb.save(path)
+    _freeze_zip(path)
+
+
+def _freeze_zip(path: str | Path) -> None:
+    """Rewrite the xlsx zip with fixed timestamps so identical content gives identical bytes."""
+    p = Path(path)
+    with zipfile.ZipFile(p) as z:
+        items = [(i.filename, z.read(i.filename)) for i in z.infolist()]
+    stamp = rb"\g<1>2000-01-01T00:00:00Z\g<2>"  # openpyxl rewrites `modified` on save
+    items = [
+        (
+            n,
+            re.sub(rb"(<dcterms:modified[^>]*>)[^<]*(</dcterms:modified>)", stamp, d)
+            if n == "docProps/core.xml"
+            else d,
+        )
+        for n, d in items
+    ]
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in items:
+            z.writestr(zipfile.ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
 
 
 def write_workbook(path: str | Path, sheets: dict[str, tuple[list[str], list[list[Any]]]]) -> None:
@@ -75,8 +99,9 @@ def write_workbook(path: str | Path, sheets: dict[str, tuple[list[str], list[lis
 def read_workbook_values(path: str | Path) -> dict[str, list[list[Any]]]:
     wb = openpyxl.load_workbook(path, data_only=False)
     out = {ws.title: [[c.value for c in r] for r in ws.iter_rows()] for ws in wb.worksheets}
-    out["__formula_cells__"] = [[c.coordinate for ws in wb.worksheets for r in ws.iter_rows() for c in r
-                                 if c.data_type == "f"]]
+    out["__formula_cells__"] = [
+        [c.coordinate for ws in wb.worksheets for r in ws.iter_rows() for c in r if c.data_type == "f"]
+    ]
     return out
 
 
@@ -92,8 +117,15 @@ def write_sidecar(path: str | Path, sheets: dict[str, tuple[list[str], list[list
             w.writerows([[sanitize_cell(_flat(v)) for v in r] for r in rows])
         written.append(p)
     jp = base.with_suffix(".json")
-    jp.write_text(json.dumps({k: {"headers": h, "rows": [[sanitize_cell(_flat(v)) for v in r] for r in rows]}
-                              for k, (h, rows) in sheets.items()}, default=str))
+    jp.write_text(
+        json.dumps(
+            {
+                k: {"headers": h, "rows": [[sanitize_cell(_flat(v)) for v in r] for r in rows]}
+                for k, (h, rows) in sheets.items()
+            },
+            default=str,
+        )
+    )
     written.append(jp)
     return written
 
@@ -104,4 +136,3 @@ def _flat(v: Any) -> Any:
     if isinstance(v, dict):
         return json.dumps(v, default=str)
     return v
-

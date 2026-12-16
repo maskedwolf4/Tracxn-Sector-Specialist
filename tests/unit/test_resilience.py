@@ -18,8 +18,12 @@ def test_retry_then_success_and_non_retryable():
 
     assert retry_call(flaky, {"max_attempts": 3, "backoff_s": [1, 2]}, ["timeout"], sleep=lambda s: None) == "ok"
     with pytest.raises(ProviderError):
-        retry_call(lambda: (_ for _ in ()).throw(ProviderError("http_5xx")), {"max_attempts": 3}, ["timeout"],
-                   sleep=lambda s: None)
+        retry_call(
+            lambda: (_ for _ in ()).throw(ProviderError("http_5xx")),
+            {"max_attempts": 3},
+            ["timeout"],
+            sleep=lambda s: None,
+        )
 
 
 def test_circuit_breaker_cycle():
@@ -65,6 +69,7 @@ def test_failure_at_each_step_reaches_next_and_flags(chain):
                 if i < k:
                     raise ProviderError("timeout" if i % 2 == 0 else "http_5xx", name)
                 return name
+
             return fn
 
         steps = {s["name"]: make(i, s["name"]) for i, s in enumerate(spec)}
@@ -78,8 +83,11 @@ def test_failure_at_each_step_reaches_next_and_flags(chain):
 
 
 def test_llm_chain_all_fail_terminal():
-    steps = {s["name"]: (lambda: (_ for _ in ()).throw(ProviderError("timeout"))) for s in CHAINS["llm_structured"]
-             if s["name"] != "fail"}
+    steps = {
+        s["name"]: (lambda: (_ for _ in ()).throw(ProviderError("timeout")))
+        for s in CHAINS["llm_structured"]
+        if s["name"] != "fail"
+    }
     res = run_chain("llm_structured", steps, sleep=lambda s: None)
     assert not res.ok and res.status == "failed" and "PROVIDER_FAILURE" in res.reason_codes
 
@@ -88,6 +96,7 @@ def test_breaker_open_skips_step():
     br = CircuitBreaker("tavily")
     for _ in range(10):
         br.record(False)
-    res = run_chain("search", {"tavily": lambda: 1 / 0, "duckduckgo": lambda: ["r"]}, breakers={"tavily": br},
-                    sleep=lambda s: None)
+    res = run_chain(
+        "search", {"tavily": lambda: 1 / 0, "duckduckgo": lambda: ["r"]}, breakers={"tavily": br}, sleep=lambda s: None
+    )
     assert res.step == "duckduckgo" and res.degraded and ("tavily", "circuit_open") in res.errors

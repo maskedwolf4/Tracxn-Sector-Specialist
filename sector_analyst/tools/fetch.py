@@ -54,8 +54,9 @@ def _get_checked(ctx: Any, url: str) -> RawResponse:
     current = url
     for _hop in range(cfg.max_redirects + 1):
         check_url(current, ctx.resolve)
-        resp: RawResponse = ctx.transport.get(current, timeout=cfg.timeout_s, max_bytes=cfg.max_bytes,
-                                              user_agent=cfg.user_agent)
+        resp: RawResponse = ctx.transport.get(
+            current, timeout=cfg.timeout_s, max_bytes=cfg.max_bytes, user_agent=cfg.user_agent
+        )
         if resp.status in (301, 302, 303, 307, 308):
             loc = resp.headers.get("location") or resp.headers.get("Location")
             if not loc:
@@ -108,8 +109,13 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
     key = cache.make_key("fetch", url)
     hit = cache.get(ctx, "fetch", key)
     if hit is not None:
-        return FetchResult(SourceDoc.model_validate(hit["doc"]) if hit["doc"] else None, hit["doc"] is not None,
-                           hit["degraded"], hit["reason_codes"], step="cache")
+        return FetchResult(
+            SourceDoc.model_validate(hit["doc"]) if hit["doc"] else None,
+            hit["doc"] is not None,
+            hit["degraded"],
+            hit["reason_codes"],
+            step="cache",
+        )
 
     def via_httpx() -> tuple[str, str]:
         if not robots_allowed(ctx, url):
@@ -138,10 +144,14 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
 
     try:
         steps = {"httpx": via_httpx, "tavily_extract": via_extract, "search_snippets_only": via_snippet}
-        res = run_chain("fetch", steps,
-                        breakers={"httpx": ctx.breaker("fetch:httpx"), "tavily_extract": ctx.breaker("tavily")},
-                        sleep=ctx.sleep, rng=ctx.rng,
-                        on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage="fetch"))
+        res = run_chain(
+            "fetch",
+            steps,
+            breakers={"httpx": ctx.breaker("fetch:httpx"), "tavily_extract": ctx.breaker("tavily")},
+            sleep=ctx.sleep,
+            rng=ctx.rng,
+            on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage="fetch"),
+        )
     except SSRFBlocked as e:  # a redirect pointed somewhere private: stop, no fallback
         ctx.event("SSRF_BLOCKED", f"{url}: {e}", company_id=company_id, stage="fetch", level="warning")
         return FetchResult(None, False, blocked=str(e))
@@ -152,8 +162,14 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
         text, title, hits = clean_html(body)
     else:
         text, title, hits = body, "", scan(body)
-    doc = SourceDoc(url=url, domain=registered_domain(url), text=text, title=title,
-                    kind="snippet" if kind == "snippet" else "page", injection_flag=bool(hits))
+    doc = SourceDoc(
+        url=url,
+        domain=registered_domain(url),
+        text=text,
+        title=title,
+        kind="snippet" if kind == "snippet" else "page",
+        injection_flag=bool(hits),
+    )
     if hits:
         ctx.event("INJECTION_DETECTED", f"{url}: {hits[:3]}", company_id=company_id, stage="fetch", level="warning")
     out = FetchResult(doc, True, res.degraded, res.reason_codes, step=res.step)

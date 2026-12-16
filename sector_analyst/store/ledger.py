@@ -87,12 +87,32 @@ class Ledger:
     def add_company(self, run_id: str, row: Any) -> None:
         self._x(
             "INSERT OR IGNORE INTO companies VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
-            (run_id, row.company_id, row.row_index, row.raw_name, row.norm_name, json.dumps(row.hints),
-             row.status, "ingest", json.dumps(row.reason_codes), 0, time.time(), row.duplicate_of),
+            (
+                run_id,
+                row.company_id,
+                row.row_index,
+                row.raw_name,
+                row.norm_name,
+                json.dumps(row.hints),
+                row.status,
+                "ingest",
+                json.dumps(row.reason_codes),
+                0,
+                time.time(),
+                row.duplicate_of,
+            ),
         )
 
-    def set_company(self, run_id: str, company_id: str, *, status: str | None = None, stage: str | None = None,
-                    reason_codes: list[str] | None = None, attempts_inc: int = 0) -> None:
+    def set_company(
+        self,
+        run_id: str,
+        company_id: str,
+        *,
+        status: str | None = None,
+        stage: str | None = None,
+        reason_codes: list[str] | None = None,
+        attempts_inc: int = 0,
+    ) -> None:
         sets, args = ["updated_at=?", "attempts=attempts+?"], [time.time(), attempts_inc]
         if status is not None:
             sets.append("status=?")
@@ -103,8 +123,7 @@ class Ledger:
         if reason_codes is not None:
             sets.append("reason_codes=?")
             args.append(json.dumps(sorted(set(reason_codes))))
-        self._x(f"UPDATE companies SET {', '.join(sets)} WHERE run_id=? AND company_id=?",
-                (*args, run_id, company_id))
+        self._x(f"UPDATE companies SET {', '.join(sets)} WHERE run_id=? AND company_id=?", (*args, run_id, company_id))
 
     def companies(self, run_id: str) -> list[dict[str, Any]]:
         rows = self._x("SELECT * FROM companies WHERE run_id=? ORDER BY row_index", (run_id,))
@@ -117,22 +136,44 @@ class Ledger:
         return out
 
     def status_counts(self, run_id: str) -> dict[str, int]:
-        rows = self._x("SELECT COALESCE(status,'pending') s, COUNT(*) n FROM companies WHERE run_id=? GROUP BY s",
-                       (run_id,))
+        rows = self._x(
+            "SELECT COALESCE(status,'pending') s, COUNT(*) n FROM companies WHERE run_id=? GROUP BY s", (run_id,)
+        )
         return {r["s"]: r["n"] for r in rows}
 
     # stage outputs (idempotency key: run_id, company_id, stage, input_hash)
-    def put_output(self, run_id: str, company_id: str, stage: str, input_hash: str, output: Any,
-                   taxonomy_version: int = 0, degraded: bool = False, cost_usd: float = 0.0, tokens: int = 0) -> None:
+    def put_output(
+        self,
+        run_id: str,
+        company_id: str,
+        stage: str,
+        input_hash: str,
+        output: Any,
+        taxonomy_version: int = 0,
+        degraded: bool = False,
+        cost_usd: float = 0.0,
+        tokens: int = 0,
+    ) -> None:
         self._x(
             "INSERT OR REPLACE INTO stage_outputs VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (run_id, company_id, stage, input_hash, json.dumps(output, default=str), taxonomy_version,
-             int(degraded), cost_usd, tokens, time.time()),
+            (
+                run_id,
+                company_id,
+                stage,
+                input_hash,
+                json.dumps(output, default=str),
+                taxonomy_version,
+                int(degraded),
+                cost_usd,
+                tokens,
+                time.time(),
+            ),
         )
 
     def get_output(self, run_id: str, company_id: str, stage: str, input_hash: str | None = None) -> Any | None:
-        rows = self._x("SELECT * FROM stage_outputs WHERE run_id=? AND company_id=? AND stage=?",
-                       (run_id, company_id, stage))
+        rows = self._x(
+            "SELECT * FROM stage_outputs WHERE run_id=? AND company_id=? AND stage=?", (run_id, company_id, stage)
+        )
         if not rows or (input_hash is not None and rows[0]["input_hash"] != input_hash):
             return None
         return json.loads(rows[0]["output_json"])
@@ -142,10 +183,20 @@ class Ledger:
         return {r["company_id"]: {**dict(r), "output": json.loads(r["output_json"])} for r in rows}
 
     # events
-    def event(self, run_id: str, code: str, detail: str = "", *, level: str = "info",
-              company_id: str | None = None, stage: str | None = None) -> None:
-        self._x("INSERT INTO events (run_id, ts, level, company_id, stage, code, detail) VALUES (?,?,?,?,?,?,?)",
-                (run_id, time.time(), level, company_id, stage, code, detail[:2000]))
+    def event(
+        self,
+        run_id: str,
+        code: str,
+        detail: str = "",
+        *,
+        level: str = "info",
+        company_id: str | None = None,
+        stage: str | None = None,
+    ) -> None:
+        self._x(
+            "INSERT INTO events (run_id, ts, level, company_id, stage, code, detail) VALUES (?,?,?,?,?,?,?)",
+            (run_id, time.time(), level, company_id, stage, code, detail[:2000]),
+        )
 
     def events(self, run_id: str, code: str | None = None) -> list[dict[str, Any]]:
         if code:
@@ -156,12 +207,16 @@ class Ledger:
 
     # spend
     def add_spend(self, run_id: str, company_id: str | None, kind: str, cost_usd: float, tokens: int = 0) -> None:
-        self._x("INSERT INTO spend (run_id, company_id, kind, cost_usd, tokens, ts) VALUES (?,?,?,?,?,?)",
-                (run_id, company_id, kind, cost_usd, tokens, time.time()))
+        self._x(
+            "INSERT INTO spend (run_id, company_id, kind, cost_usd, tokens, ts) VALUES (?,?,?,?,?,?)",
+            (run_id, company_id, kind, cost_usd, tokens, time.time()),
+        )
 
     def total_spend(self, run_id: str) -> dict[str, float]:
-        r = self._x("SELECT COALESCE(SUM(cost_usd),0) c, COALESCE(SUM(tokens),0) t, COUNT(*) n FROM spend "
-                    "WHERE run_id=?", (run_id,))[0]
+        r = self._x(
+            "SELECT COALESCE(SUM(cost_usd),0) c, COALESCE(SUM(tokens),0) t, COUNT(*) n FROM spend WHERE run_id=?",
+            (run_id,),
+        )[0]
         return {"cost_usd": r["c"], "tokens": r["t"], "calls": r["n"]}
 
     def spend_by_company(self, run_id: str) -> dict[str, float]:
@@ -181,5 +236,7 @@ class Ledger:
         return json.loads(r["value"])
 
     def cache_put(self, key: str, kind: str, value: Any, ttl_s: float) -> None:
-        self._x("INSERT OR REPLACE INTO cache VALUES (?,?,?,?,?)",
-                (key, kind, json.dumps(value, default=str), time.time(), ttl_s))
+        self._x(
+            "INSERT OR REPLACE INTO cache VALUES (?,?,?,?,?)",
+            (key, kind, json.dumps(value, default=str), time.time(), ttl_s),
+        )

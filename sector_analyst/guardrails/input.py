@@ -108,8 +108,9 @@ def read_input(path: str | Path, max_rows: int | None = None) -> list[InputRow]:
         hints = {k: h for k, col in hint_cols.items() if col and (h := _clean_hint(k, rec.get(col)))}
         reason = invalid_reason(norm)
         cid = company_id(norm, hints.get("website")) if not reason else f"invalid-{i}"
-        row = InputRow(company_id=cid, row_index=i, raw_name=str(rec.get(name_col) or ""), norm_name=norm[:500],
-                       hints=hints)
+        row = InputRow(
+            company_id=cid, row_index=i, raw_name=str(rec.get(name_col) or ""), norm_name=norm[:500], hints=hints
+        )
         if reason:
             row.status, row.reason_codes, row.flags = "skipped_invalid", ["INVALID_INPUT"], [reason]
         elif scan(norm):

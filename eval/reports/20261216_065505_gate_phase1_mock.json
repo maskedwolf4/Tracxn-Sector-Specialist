@@ -1,0 +1,117 @@
+{
+ "set": "gate_phase1",
+ "mode": "mock",
+ "gate": "phase1_testset",
+ "metrics": {
+  "testset_determinism": {
+   "value": true,
+   "n": 10,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "cohort_counts_match": {
+   "value": true,
+   "n": 4,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "adversarial_case_coverage": {
+   "value": true,
+   "n": 7,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  }
+ },
+ "manifest": {
+  "fields": {
+   "missing": [],
+   "extra": [
+    "id"
+   ]
+  },
+  "cohort_counts": {
+   "smoke": {
+    "recent_batches": 3,
+    "older_active": 2,
+    "inactive_or_acquired": 2,
+    "non_us_hq": 2,
+    "ambiguous_names": 1,
+    "top_companies": 1,
+    "random_other": 1
+   },
+   "dev": {
+    "recent_batches": 15,
+    "older_active": 12,
+    "inactive_or_acquired": 9,
+    "public": 2,
+    "non_us_hq": 7,
+    "ambiguous_names": 5,
+    "top_companies": 4,
+    "random_other": 6
+   },
+   "standard": {
+    "recent_batches": 62,
+    "older_active": 50,
+    "inactive_or_acquired": 38,
+    "public": 8,
+    "non_us_hq": 30,
+    "ambiguous_names": 20,
+    "top_companies": 17,
+    "random_other": 25
+   },
+   "scale": {
+    "recent_batches": 250,
+    "older_active": 200,
+    "inactive_or_acquired": 150,
+    "public": 30,
+    "non_us_hq": 120,
+    "ambiguous_names": 80,
+    "top_companies": 70,
+    "random_other": 100
+   }
+  },
+  "adversarial_counts": {
+   "fake_names": 15,
+   "typos_and_variants": 10,
+   "prompt_injection_in_names": 8,
+   "formula_injection_in_names": 8,
+   "duplicates_and_near_duplicates": 6,
+   "empty_and_garbage": 6,
+   "unicode_and_length": 6
+  },
+  "stratification": {
+   "smoke": {
+    "distinct_industries": 7,
+    "max_single_batch_share": 0.1667,
+    "duplicate_company_ids": 0
+   },
+   "dev": {
+    "distinct_industries": 8,
+    "max_single_batch_share": 0.15,
+    "duplicate_company_ids": 0
+   },
+   "standard": {
+    "distinct_industries": 8,
+    "max_single_batch_share": 0.148,
+    "duplicate_company_ids": 0
+   },
+   "scale": {
+    "distinct_industries": 8,
+    "max_single_batch_share": 0.146,
+    "duplicate_company_ids": 0
+   }
+  },
+  "source": "synthetic"
+ },
+ "harness_report": "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_065505_smoke_mock.json",
+ "harness_rows": 12
+}

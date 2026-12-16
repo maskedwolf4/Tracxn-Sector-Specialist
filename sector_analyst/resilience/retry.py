@@ -25,9 +25,14 @@ def backoff_delays(policy: dict[str, Any], rng: random.Random) -> list[float]:
     return delays
 
 
-def retry_call(fn: Callable[[], T], policy: dict[str, Any] | None, retry_on: list[str],
-               sleep: Callable[[float], None] = time.sleep, rng: random.Random | None = None,
-               on_retry: Callable[[int, ProviderError], None] | None = None) -> T:
+def retry_call(
+    fn: Callable[[], T],
+    policy: dict[str, Any] | None,
+    retry_on: list[str],
+    sleep: Callable[[float], None] = time.sleep,
+    rng: random.Random | None = None,
+    on_retry: Callable[[int, ProviderError], None] | None = None,
+) -> T:
     """Call fn; on ProviderError in retry_on, back off and retry up to policy.max_attempts."""
     policy = policy or {}
     attempts = int(policy.get("max_attempts", 1))

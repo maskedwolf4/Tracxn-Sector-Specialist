@@ -31,8 +31,13 @@ class _Counter:
 class Budget:
     """Check (`reserve`) before every external call, then `charge` the actual cost."""
 
-    def __init__(self, max_cost_usd: float | None = None, clock: Any = time.monotonic,
-                 spent_cost: float = 0.0, spent_by_company: dict[str, float] | None = None):
+    def __init__(
+        self,
+        max_cost_usd: float | None = None,
+        clock: Any = time.monotonic,
+        spent_cost: float = 0.0,
+        spent_by_company: dict[str, float] | None = None,
+    ):
         b = load_settings().guardrails.budget
         self.run_limits = b.per_run.model_copy()
         if max_cost_usd is not None:

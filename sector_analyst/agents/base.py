@@ -27,8 +27,13 @@ def agent_guard(stage: str) -> Callable[[Callable[..., AgentResult]], Callable[.
                 return AgentResult(status="skipped_budget", reason_codes=["BUDGET_EXCEEDED"], degraded=True)
             except Exception as e:  # noqa: BLE001 - the contract is to never raise
                 if ctx is not None:
-                    ctx.event("AGENT_ERROR", f"{type(e).__name__}: {e}\n{traceback.format_exc()[-1500:]}",
-                              company_id=cid, stage=stage, level="error")
+                    ctx.event(
+                        "AGENT_ERROR",
+                        f"{type(e).__name__}: {e}\n{traceback.format_exc()[-1500:]}",
+                        company_id=cid,
+                        stage=stage,
+                        level="error",
+                    )
                 return AgentResult(status="failed", reason_codes=["PROVIDER_FAILURE"], degraded=True)
 
         wrapper.__agent_guarded__ = True  # type: ignore[attr-defined]

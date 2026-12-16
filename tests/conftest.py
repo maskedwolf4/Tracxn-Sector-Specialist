@@ -37,8 +37,9 @@ def make_ctx(tmp_path: Path):
     def _make(**kw: Any) -> RunContext:
         ledger = Ledger(tmp_path / "ledger.db")
         budget = kw.pop("budget", None) or Budget(max_cost_usd=kw.pop("max_cost", None))
-        ctx = RunContext(run_id=kw.pop("run_id", "test-run"), ledger=ledger, budget=budget, mode="mock",
-                         sleep=lambda s: None, **kw)
+        ctx = RunContext(
+            run_id=kw.pop("run_id", "test-run"), ledger=ledger, budget=budget, mode="mock", sleep=lambda s: None, **kw
+        )
         ledger.create_run(ctx.run_id, "h", "c", ctx.mode, {})
         return ctx
 

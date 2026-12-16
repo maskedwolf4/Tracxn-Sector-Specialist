@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from sector_analyst.guardrails.injection import scan
 from sector_analyst.resilience.fallback import run_chain
@@ -26,12 +27,16 @@ class SearchResult:
 
 
 def _excluded(ctx: Any, url: str) -> bool:
+    """Eval-mode leakage control: drop YC directory hosts (and their subdomains) and listed paths."""
     if not ctx.eval_mode:
         return False
-    low = url.lower()
+    parts = urlsplit(url.lower())
+    host, hostpath = parts.hostname or "", f"{parts.hostname}{parts.path}"
     for d in ctx.settings.testset_spec["exclude_domains_in_eval_search"]:
-        host_part = d.split("/")[0]
-        if registered_domain(url) == host_part or (("/" in d) and d in low):
+        if "/" in d:
+            if hostpath.startswith(d) or hostpath.startswith("www." + d):
+                return True
+        elif host == d or host.endswith("." + d):
             return True
     return False
 
@@ -46,10 +51,18 @@ def _clean(ctx: Any, raw: list[dict[str, Any]], company_id: str | None) -> list[
         title = (r.get("title") or "")[:300]
         hits = scan(snippet + " " + title)
         if hits:
-            ctx.event("INJECTION_DETECTED", f"search snippet {url}", company_id=company_id, stage="search",
-                      level="warning")
-        out.append({"url": url, "title": title, "snippet": snippet, "domain": registered_domain(url),
-                    "injection_flag": bool(hits)})
+            ctx.event(
+                "INJECTION_DETECTED", f"search snippet {url}", company_id=company_id, stage="search", level="warning"
+            )
+        out.append(
+            {
+                "url": url,
+                "title": title,
+                "snippet": snippet,
+                "domain": registered_domain(url),
+                "injection_flag": bool(hits),
+            }
+        )
     return out
 
 
@@ -77,6 +90,7 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
             if not results:
                 raise ProviderError("empty_result", name)
             return results
+
         return run
 
     def stale() -> list[dict[str, Any]]:
@@ -86,11 +100,20 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
             raise ProviderError("empty_result", "no stale cache")
         return v
 
-    steps = {"tavily": provider_step("tavily", prices.get("tavily") or 0.0),
-             "duckduckgo": provider_step("duckduckgo", 0.0), "stale_cache": stale, "website_only": lambda: []}
-    res = run_chain("search", steps, breakers={"tavily": ctx.breaker("tavily"), "duckduckgo": ctx.breaker("ddg")},
-                    sleep=ctx.sleep, rng=ctx.rng,
-                    on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage="search"))
+    steps = {
+        "tavily": provider_step("tavily", prices.get("tavily") or 0.0),
+        "duckduckgo": provider_step("duckduckgo", 0.0),
+        "stale_cache": stale,
+        "website_only": lambda: [],
+    }
+    res = run_chain(
+        "search",
+        steps,
+        breakers={"tavily": ctx.breaker("tavily"), "duckduckgo": ctx.breaker("ddg")},
+        sleep=ctx.sleep,
+        rng=ctx.rng,
+        on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage="search"),
+    )
     if not res.ok:
         return SearchResult([], False, True, res.reason_codes, res.step)
     if res.step in ("tavily", "duckduckgo"):

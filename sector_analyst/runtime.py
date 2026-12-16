@@ -26,11 +26,11 @@ class RunContext:
     settings: Settings = field(default_factory=load_settings)
     eval_mode: bool = False
     use_cache: bool = True
-    llm: Any = None              # LLM provider object (see tools/llm.py)
-    search: dict[str, Any] = field(default_factory=dict)   # step name -> provider(query, max_results)
-    transport: Any = None        # fetch transport: .get(url) -> RawResponse
+    llm: Any = None  # LLM provider object (see tools/llm.py)
+    search: dict[str, Any] = field(default_factory=dict)  # step name -> provider(query, max_results)
+    transport: Any = None  # fetch transport: .get(url) -> RawResponse
     resolve: Callable[[str], list[str]] | None = None
-    extract: Any = None          # tavily-extract style provider(url) -> text
+    extract: Any = None  # tavily-extract style provider(url) -> text
     breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
     limiters: dict[str, TokenBucket] = field(default_factory=dict)
     sleep: Callable[[float], None] = time.sleep
@@ -38,8 +38,15 @@ class RunContext:
     corrections: Any = None
     extras: dict[str, Any] = field(default_factory=dict)
 
-    def event(self, code: str, detail: str = "", *, company_id: str | None = None, stage: str | None = None,
-              level: str = "info") -> None:
+    def event(
+        self,
+        code: str,
+        detail: str = "",
+        *,
+        company_id: str | None = None,
+        stage: str | None = None,
+        level: str = "info",
+    ) -> None:
         self.ledger.event(self.run_id, code, detail, company_id=company_id, stage=stage, level=level)
 
     def breaker(self, name: str) -> CircuitBreaker:

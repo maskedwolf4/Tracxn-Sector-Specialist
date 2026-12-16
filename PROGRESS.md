@@ -8,7 +8,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | Phase | Name | Status | Gate result | Date |
 |---|---|---|---|---|
 | 0 | Scaffold and contracts | done | pass (mock) | 2026-12-16 |
-| 1 | YC test data and eval harness | not started | — | — |
+| 1 | YC test data and eval harness | done | pass (mock, synthetic source) | 2026-12-16 |
 | 2 | Thin vertical slice | not started | — | — |
 | 3 | Scale layer | not started | — | — |
 | 4 | Industry, taxonomy, classification | not started | — | — |
@@ -23,8 +23,9 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 - [ ] OpenAI and Tavily API keys set in the environment (not in the repo)?
 - [ ] Fill `pricing_usd_per_1m_tokens` and `search_pricing_usd_per_request` in `config/models.json` (live runs refuse to start while null; verified by `test_live_refuses_null_pricing`)
 - [ ] Confirm model IDs in `config/models.json` are currently available
-- [ ] Review `eval/yc_crosswalk.json` (Phase 1)
-- [ ] Hand-label ~30 summary/truth pairs for judge calibration (Phase 1)
+- [ ] Review `eval/yc_crosswalk.json` (Phase 1) — hand-drafted offline (no LLM), marked DRAFT
+- [ ] Run `python -m sector_analyst.cli build-testset --source url` once to download the real yc-oss data (free, no key) and re-run the gates on it; all current numbers use the offline synthetic stand-in
+- [ ] Hand-label ~30 summary/truth pairs for judge calibration (Phase 1): `cli judge-pairs` (Phase 2) writes `eval/data/judge_calibration_todo.json`; set `human: true/false` and save as `eval/judge_calibration.json`. Until then `summary_consistency` is informational (uncalibrated)
 - [ ] Approve the frozen taxonomy on the dev set (Phase 4)
 - [ ] Config pattern `act as (an? )?(?!analyst)` in `guardrails.json` also matches "act as an analyst" (regex backtracking). Suggest `act as (?!an? analyst)(an? )?`. Not changed (user-owned config).
 
@@ -37,6 +38,9 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | `.claude/commands/{start-phase,verify-phase,guardrail-audit}.md` created; the 12 audit checks are executable as `tests/unit/test_guardrail_audit.py` | commands were referenced but missing |
 | 2026-12-16 | SSRF DNS resolution injected into `guardrails/ssrf.py` from `tools/` | keeps all network access inside `tools/` |
 | 2026-12-16 | An SSRF block (incl. on a redirect hop) stops the whole fetch chain; no fallback may fetch a blocked URL | Tavily-extract fallback would otherwise bypass SSRF |
+| 2026-12-16 | `build-testset --source synthetic` (default, offline) builds a 3,000-company yc-oss-shaped world (`tools/sim_world.py`, seed 42, same field names); `--source url` downloads the real data | offline rule; real download is free but deferred to the user |
+| 2026-12-16 | Proposed taxonomies keep the seed's top-level IDs (industries) so coarse agreement can be measured via the crosswalk | crosswalk maps YC categories to seed top-level IDs |
+| 2026-12-16 | Offline `summary_consistency` uses a deterministic lexical judge (`eval/judges.py`); the LLM judge tier is for live eval | no live judge offline; ground truth stays out of pipeline prompts |
 | 2026-12-16 | Duplicate input rows end as `skipped_invalid` + `DUPLICATE_INPUT` with `duplicate_of` link | terminal status list has no `duplicate` value |
 
 ## Deviations from plan
@@ -56,9 +60,22 @@ Command: `python -m pytest -m "not live and not slow"` → `52 passed`; `ruff ch
 | fallback runner: each step of each chain | reached + degraded flag | pass (8 chains) | `test_failure_at_each_step_reaches_next_and_flags[*]` |
 | guardrail audit (12 checks) | 0 violations | 0 | `tests/unit/test_guardrail_audit.py` 12 passed |
 
+### Phase 1 — `phase1_testset` (mock, synthetic source, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 1` → `GATE PASS` (report `eval/reports/20261216_065505_gate_phase1_mock.json`); pytest `61 passed`.
+
+| Metric | Target | Result | n |
+|---|---|---|---|
+| testset_determinism | == true | true (3 independent builds, identical SHA-256 of all 10 files) | 10 |
+| cohort_counts_match | == true | true (smoke 12 / dev 60 / standard 250 / scale 1000) | 4 |
+| adversarial_case_coverage | == true | true (15/10/8/8/6/6/6) | 7 |
+| harness end-to-end on stub pipeline | report written | yes (`terminal_status_coverage` = 1.0 on smoke) | 12 |
+
+Stratification: dev/standard/scale meet `max_single_batch_share` ≤ 0.15 and ≥ 6 industries; smoke is 0.167 (see Known issues).
+
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |
 |---|---|---|---|---|---|---|---|
 
 ## Known issues
-- (none yet)
+- Smoke set (12 rows) cannot meet `max_single_batch_share` 0.15: 25% recent rows from 2 batches = 3 rows, so one batch holds ≥ 2/12 = 0.167. Infeasible by construction; not a gate metric. Larger sets pass.
+- xlsx bytes were non-deterministic (openpyxl stamps zip times and `dcterms:modified`); fixed in `excel_io._freeze_zip`.
