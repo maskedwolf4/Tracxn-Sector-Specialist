@@ -111,6 +111,13 @@ PROFILE_FIELDS = [
 ]
 
 
+class CardDoc(BaseModel):
+    """A company card passed to global LLM steps. Cards quote web text, so they go in as untrusted sources."""
+
+    url: str  # card://<company_id>
+    text: str
+
+
 class TaxonomyNode(BaseModel):
     id: str
     name: str

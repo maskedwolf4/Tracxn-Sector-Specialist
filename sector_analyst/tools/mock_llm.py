@@ -198,3 +198,6 @@ def _profiler(payload: dict[str, Any], sources: list[dict[str, str]], model: str
     if founders:
         out["founders"] = {"value": founders, "status": "grounded", "evidence": f_ev}
     return out
+
+
+from sector_analyst.tools import mock_llm_taxonomy  # noqa: E402,F401  (registers taxonomy agents)

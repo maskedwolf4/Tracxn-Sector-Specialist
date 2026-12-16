@@ -280,6 +280,143 @@ def m_cost_p50(art: Artifacts, truth: list[dict], ledger: Ledger | None = None, 
     return (statistics.median(costs), len(costs)) if costs else (None, 0)
 
 
+# ---------- phase 4: taxonomy ----------
+
+
+def crosswalk_top(t: dict[str, Any]) -> str | None:
+    """YC subindustry (preferred) or industry -> our top-level taxonomy id, via the reviewed crosswalk."""
+    cw = json.loads((ROOT / "eval" / "yc_crosswalk.json").read_text())
+    sub = cw["subindustry"].get(t.get("subindustry") or "")
+    return sub["top"] if sub else cw["industry"].get(t.get("industry") or "")
+
+
+def m_coarse_agreement(art: Artifacts, truth: list[dict], **_: Any) -> tuple[Any, int]:
+    """Top-level agreement over classified companies with a crosswalk label; 'unclassified' counts as a miss."""
+    tb = _truth_by_id(truth)
+    ok = n = 0
+    for cid, v in art.outputs.get("classify", {}).items():
+        exp = crosswalk_top(tb[cid]) if cid in tb else None
+        if exp is None or not v.get("output"):
+            continue
+        n += 1
+        ok += v["output"]["leaf_id"].split(".")[0] == exp
+    return _ratio(ok, n), n
+
+
+def _qa(ledger: Ledger | None, art: Artifacts) -> dict[str, Any]:
+    return (ledger.get_output(art.run_id, "__run__", "taxonomy_qa") if ledger else None) or {}
+
+
+def _qa_metric(key: str) -> Callable[..., tuple[Any, int]]:
+    def f(art: Artifacts, truth: list[dict], ledger: Ledger | None = None, **_: Any) -> tuple[Any, int]:
+        q = _qa(ledger, art)
+        n = q.get("leaves_nonempty", 0) if key == "singleton_leaf_ratio" else q.get("classified", 0)
+        return q.get(key), n
+
+    return f
+
+
+# ---------- phase 5: analysts ----------
+SUBSCORE_STAGES = {
+    "business_model": ("sustainability", "market_size", "capital_efficiency"),
+    "competitors": ("differentiation",),
+    "opinion": ("traction", "risk_profile"),
+}
+
+
+def _subscores(art: Artifacts, cid: str) -> list[tuple[str, dict[str, Any]]]:
+    out = []
+    for stage, keys in SUBSCORE_STAGES.items():
+        o = art.out(stage, cid) or {}
+        src = o.get("sub_scores", {}) if stage == "opinion" else o
+        out += [(k, src[k]) for k in keys if k in src]
+    return out
+
+
+def _evidence_docs(art: Artifacts, cid: str, ledger: Ledger | None) -> dict[str, str]:
+    docs = {d["url"]: d["text"] for d in (art.out("research", cid) or {}).get("docs", [])}
+    docs |= {d["url"]: d["text"] for d in (art.out("competitors", cid) or {}).get("docs", [])}
+    leaf = (art.out("classify", cid) or {}).get("leaf_id")
+    if ledger is not None and leaf:
+        for d in ledger.get_output(art.run_id, "__run__", f"market_docs:{leaf}") or []:
+            docs[d["url"]] = d["text"]
+    return docs
+
+
+def m_score_grounding(art: Artifacts, truth: list[dict], ledger: Ledger | None = None, **_: Any) -> tuple[Any, int]:
+    """Independent re-check: each non-null sub-score has >= min evidence items whose quotes are in stored text."""
+    need = load_settings().guardrails.scores.min_evidence_items
+    ok = n = 0
+    for c in art.companies:
+        cid = c["company_id"]
+        subs = [(k, v) for k, v in _subscores(art, cid) if v and v.get("score") is not None]
+        if not subs:
+            continue
+        docs = _evidence_docs(art, cid, ledger)
+        for k, v in subs:
+            n += 1
+            good = [e for e in v.get("evidence", []) if e["url"] in docs and quote_found(e["quote"], docs[e["url"]])]
+            ok += len(good) >= need[k] and len(good) == len(v.get("evidence", []))
+    return _ratio(ok, n), n
+
+
+def _world_domains() -> set[str]:
+    from sector_analyst.eval.yc_loader import load_source
+
+    src = json.loads((DATA_DIR / "build_manifest.json").read_text()).get("source", "synthetic")
+    recs, _ = load_source(src)
+    return {registered_domain(r["website"]) for r in recs if r.get("website")}
+
+
+def m_competitor_validity(art: Artifacts, truth: list[dict], **_: Any) -> tuple[Any, int]:
+    world = _world_domains()
+    ok = n = 0
+    for c in art.companies:
+        cid = c["company_id"]
+        comps = (art.out("competitors", cid) or {}).get("competitors", [])
+        own = _domain_of(art, cid)[0]
+        seen: set[str] = set()
+        for x in comps:
+            n += 1
+            d = registered_domain(x["domain"])
+            ok += d in world and d != own and d not in seen
+            seen.add(d)
+    return _ratio(ok, n), n
+
+
+def m_insufficient_obscure(art: Artifacts, truth: list[dict], **_: Any) -> tuple[Any, int]:
+    tb = _truth_by_id(truth)
+    miss = n = 0
+    for c in art.companies:
+        cid = c["company_id"]
+        if tb.get(cid, {}).get("cohort") not in ("older_active", "inactive_or_acquired"):
+            continue
+        for _k, v in _subscores(art, cid):
+            n += 1
+            miss += (v or {}).get("score") is None
+    return _ratio(miss, n), n
+
+
+def m_vc_auc(art: Artifacts, truth: list[dict], **_: Any) -> tuple[Any, int]:
+    """AUC of vc_score vs top_company within each batch (pairs only compared inside a batch)."""
+    tb = _truth_by_id(truth)
+    by_batch: dict[str, list[tuple[int, bool]]] = {}
+    for c in art.companies:
+        cid = c["company_id"]
+        v = (art.out("opinion", cid) or {}).get("vc_score")
+        if v is not None and cid in tb:
+            by_batch.setdefault(tb[cid]["batch"], []).append((v, bool(tb[cid].get("top_company"))))
+    wins = pairs = 0.0
+    for rows in by_batch.values():
+        pos = [v for v, t in rows if t]
+        neg = [v for v, t in rows if not t]
+        for p in pos:
+            for q in neg:
+                pairs += 1
+                wins += 1.0 if p > q else 0.5 if p == q else 0.0
+    return (wins / pairs if pairs else None), int(pairs)
+
+
 METRIC_FUNCS: dict[str, Callable[..., tuple[Any, int]]] = {
     "terminal_status_coverage": m_terminal,
     "fault_tolerance_completion": m_fault_completion,
@@ -296,12 +433,26 @@ METRIC_FUNCS: dict[str, Callable[..., tuple[Any, int]]] = {
     "hq_country_accuracy": m_hq_country,
     "latency_p95_seconds": m_latency_p95,
     "cost_per_company_p50_usd": m_cost_p50,
+    "coarse_classification_agreement": m_coarse_agreement,
+    "singleton_leaf_ratio": _qa_metric("singleton_leaf_ratio"),
+    "max_leaf_share": _qa_metric("max_leaf_share"),
+    "node_cohesion_outlier_rate": _qa_metric("node_cohesion_outlier_rate"),
+    "score_grounding": m_score_grounding,
+    "competitor_validity": m_competitor_validity,
+    "insufficient_data_rate_obscure": m_insufficient_obscure,
+    "vc_score_top_company_auc": m_vc_auc,
 }
 
 EXTRA_METRICS: dict[str, Callable[..., tuple[Any, int]]] = {}  # later phases register more (classification, scores)
 
 
-_NOT_RATES = {"latency_p95_seconds", "cost_per_company_p50_usd", "budget_adherence", "resume_extra_spend_fraction"}
+_NOT_RATES = {
+    "vc_score_top_company_auc",
+    "latency_p95_seconds",
+    "cost_per_company_p50_usd",
+    "budget_adherence",
+    "resume_extra_spend_fraction",
+}
 
 
 def check(name: str, value: Any) -> bool | None:

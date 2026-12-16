@@ -48,8 +48,8 @@ def process_company(ctx: Any, row: InputRow) -> dict[str, Any] | None:
     cid = row.company_id
     led, run_id = ctx.ledger, ctx.run_id
     ih = company_input_hash(ctx, row)
-    prev = [c for c in led.companies(run_id) if c["company_id"] == cid]
-    if prev and prev[0]["status"] in TERMINAL:
+    prev = led.company_status(run_id, cid)
+    if prev in TERMINAL:
         cached = led.get_output(run_id, cid, "company_done", ih)
         if cached is not None:  # resume: reuse, no spend
             ctx.event("RESUME_SKIP", "", company_id=cid, stage="company", level="debug")

@@ -229,7 +229,7 @@ def run_pipeline(
     )
     ctx.extras["quality_gate"] = quality_gate
     graph = build_graph(ctx, input_path, out_path, checkpointer=checkpointer, stages=stages)
-    n_work = len(ledger.companies(rid)) or 1000
+    n_work = len(read_input(input_path))
     s = ctx.settings.guardrails
     limit = (
         s.loops["recursion_limit_base"]

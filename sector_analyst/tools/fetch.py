@@ -122,6 +122,9 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
 
     key = cache.make_key("fetch", url)
     hit = cache.get(ctx, "fetch", key)
+    # one page fetch, whatever serves it (cache or any chain step): a warm cache must not change call caps,
+    # or a resumed run would take a different path than a cold one
+    ctx.budget.reserve(company_id, "fetch", 0.0)
     if hit is not None:
         return FetchResult(
             SourceDoc.model_validate(hit["doc"]) if hit["doc"] else None,
@@ -130,8 +133,6 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
             hit["reason_codes"],
             step="cache",
         )
-
-    ctx.budget.reserve(company_id, "fetch", 0.0)  # one page fetch, whatever chain step serves it
 
     def via_httpx() -> tuple[str, str]:
         if not robots_allowed(ctx, url):

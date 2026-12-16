@@ -71,9 +71,14 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
     params = {"max_results": max_results, "eval": ctx.eval_mode}
     key = cache.make_key("search", norm_q, params=params)
     hit = cache.get(ctx, "search", key)
+    _, prices = ctx.settings.pricing(ctx.mode)
+    # one logical search: counted once against the cap however it is served (cache, retries, fallbacks), so a
+    # warm cache never changes the path a company takes (resume identity)
+    ctx.budget.reserve(
+        company_id, "search", 0.0 if hit is not None else max([p or 0.0 for p in prices.values()] or [0.0])
+    )
     if hit is not None:
         return SearchResult(hit, True, step="cache")
-    _, prices = ctx.settings.pricing(ctx.mode)
 
     def provider_step(name: str, price: float):
         def run() -> list[dict[str, Any]]:
@@ -91,9 +96,6 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
             return results
 
         return run
-
-    # one logical search: counted once against the cap however many retries/fallbacks serve it
-    ctx.budget.reserve(company_id, "search", max([p or 0.0 for p in prices.values()] or [0.0]))
 
     def stale() -> list[dict[str, Any]]:
         days = next(s for s in ctx.settings.fallbacks.chains["search"] if s["name"] == "stale_cache")["max_age_days"]

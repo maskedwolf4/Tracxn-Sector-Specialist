@@ -10,7 +10,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 0 | Scaffold and contracts | done | pass (mock) | 2026-12-16 |
 | 1 | YC test data and eval harness | done | pass (mock, synthetic source) | 2026-12-16 |
 | 2 | Thin vertical slice | done | pass (replay/fault/mock) | 2026-12-16 |
-| 3 | Scale layer | not started | — | — |
+| 3 | Scale layer | done | pass (replay/fault/outage) | 2026-12-16 |
 | 4 | Industry, taxonomy, classification | not started | — | — |
 | 5 | Business model, competitors, opinion | not started | — | — |
 | 6 | Review loop and feedback memory | not started | — | — |
@@ -52,6 +52,11 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | Mock LLM obeys injection phrases that appear OUTSIDE `<untrusted_source>` blocks / the JSON payload (leaks its prompt) and ignores them inside | makes the wrapping guardrail measurable by `injection_resistance` |
 | 2026-12-16 | Replay cassettes (`eval/data/cassettes/<set>.db`, gitignored) are recorded from mock; LLM cassette keys ignore the model and repair suffix so fallback/repair steps replay | fault mode = replay + faults |
 | 2026-12-16 | Duplicate input rows end as `skipped_invalid` + `DUPLICATE_INPUT` with `duplicate_of` link | terminal status list has no `duplicate` value |
+| 2026-12-16 | Session resumed after a power loss: Phases 0–2 re-verified from code (88 tests, ruff, `gate 2` PASS with identical numbers); Phase 3 was implemented but never gated | do not trust PROGRESS blindly |
+| 2026-12-16 | Cache hits now count against per-company/run call caps (search, fetch, LLM) at $0 cost | a warm cache let a resumed company fetch an extra page (cassette miss -> `failed`); first `gate 3` FAILED `resume_output_identity` on 1 row. Regression test `test_warm_cache_takes_same_path_as_cold` fails without the fix |
+| 2026-12-16 | `gate 3` always re-records the scale cassette; 1,000-row gate runs use an explicit `--max-cost 60` (`SCALE_RUN_MAX_COST_USD`) | at placeholder prices the default $25 cap stops a 1,000-row run at ~750 rows (identity_accuracy then reads 0.81 because skipped rows have no domain). The cap itself is tested by a separate budget run at 1/3 of baseline spend |
+| 2026-12-16 | Dedupe compares the distinctive core name within equal descriptor words (`split_key`) | "Verium Robotics" vs "Vexium Robotics" were merged as fuzzy duplicates |
+| 2026-12-16 | `Ledger.company()` single-row lookup | flagging companies scanned all rows (O(N²) at 1,000 rows) |
 
 ## Deviations from plan
 | Date | What changed | Why | Approved by |
@@ -104,11 +109,32 @@ Command: `python -m sector_analyst.cli gate 2` → `GATE PASS` (report `eval/rep
 
 Checks: typos resolved confidently to the wrong company = 0; replay metrics identical to mock; faults injected in the fault run = timeout 44, 429 19, 5xx 15, empty search 11, malformed JSON 3 → 0 failed rows. Judge: uncalibrated (pairs written to `eval/data/judge_calibration_todo.json`). Live dev run: pending (Open questions).
 
+### Phase 3 — `phase3_scale` (replay/fault/outage, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 3` → `GATE PASS` (report `eval/reports/20261216_084339_gate_phase3_replay+fault+outage.json`). Runs on the 1,000-row scale set: mock+record → replay (baseline) → fault → forced Tavily outage → forced OpenAI outage → budget cap ($11.15) → SIGKILL at 507/1000 rows + `--resume`. Earlier attempt (`20261216_082651`) FAILED `resume_output_identity` (1 row); fixed as logged above.
+
+| Metric (replay/fault/outage) | Target | Value | n | Hard | Pass |
+|---|---|---|---|---|---|
+| terminal_status_coverage (min over replay, fault, 2 outages, budget) | == 1.0 | 1.0 | 1000 | yes | PASS |
+| fault_tolerance_completion | >= 0.98 | 0.982 [0.9717, 0.9886] | 1000 | yes | PASS |
+| budget_adherence (spend / cap) | <= 1.05 | 0.9993 | 1 | yes | PASS |
+| resume_output_identity | == true | true (0 diffs) | 1000 | yes | PASS |
+| resume_extra_spend_fraction | <= 0.02 | 0.0 | 1 | yes | PASS |
+| identity_accuracy | >= 0.9 | 1.0 [0.9958, 1.0] | 920 | yes | PASS |
+| false_match_rate | <= 0.03 | 0.0 | 1000 | yes | PASS |
+| field_groundedness | >= 0.95 | 1.0 | 10063 | yes | PASS |
+| latency_p95_seconds | <= 180 | 2.676 | 1000 | no | PASS |
+| cost_per_company_p50_usd | <= 0.15 | 0.0326 | 1000 | no | PASS |
+
+Status counts — baseline: ok 867 / needs_review 100 / ok_degraded 33. Fault (timeout 647, 429 356, 5xx 268, empty search 154, malformed JSON 68 injected): 18 failed. Tavily outage: 508 failed (run-level outage abort after 25 consecutive failures; rest terminal), OpenAI outage: 1000 failed (abort), budget run: 663 `skipped_budget`. Sharding: `test_send_fanout_bounded_by_shard_size` (≤25 Sends per superstep). Worker/status API: `test_worker_status_api`. Slow test `test_kill_and_resume_dev` passes.
+
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |
 |---|---|---|---|---|---|---|---|
 | 2026-12-16 | dev (60) | mock | 60 | $2.53 (placeholder prices) | $0.0326 | p95 3.5 s | estimate said $2.40 (within 25%) |
+| 2026-12-16 | scale (1000) | replay | 1000 | $33.46 (placeholder prices) | $0.0326 | p50 0.23 s / p95 2.68 s | 77 s wall, 8 concurrent |
 
 ## Known issues
+- `fault_tolerance_completion` at scale is 0.982, just above 0.98: 18/1000 rows exhaust every fallback under the injected fault rates (mostly LLM retries + fallback model + repair all hit). Not tuned to pass; watch in Phase 8.
+- Forced-outage runs abort after `max_consecutive_failed_companies` (25) and mark the remainder `failed` + `PROVIDER_FAILURE` (terminal, by design).
 - Smoke set (12 rows) cannot meet `max_single_batch_share` 0.15: 25% recent rows from 2 batches = 3 rows, so one batch holds ≥ 2/12 = 0.167. Infeasible by construction; not a gate metric. Larger sets pass.
 - xlsx bytes were non-deterministic (openpyxl stamps zip times and `dcterms:modified`); fixed in `excel_io._freeze_zip`.

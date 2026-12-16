@@ -67,6 +67,8 @@ def cmd_run(a: argparse.Namespace) -> int:
         cassette=a.cassette,
         record=a.record,
         outage=_outage(a.outage),
+        eval_mode=a.eval_mode,
+        quality_gate=not a.no_quality_gate,
     )
     led = (
         Ledger(a.ledger)
@@ -176,6 +178,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--outage", default=None, help="comma list of providers forced down, e.g. tavily,openai")
     r.add_argument("--assume-pricing", action="store_true")
     r.add_argument("--yes", action="store_true", help="skip the cost confirmation for live runs")
+    r.add_argument("--eval-mode", action="store_true", help="exclude YC directory domains from search (eval runs)")
+    r.add_argument("--no-quality-gate", action="store_true", help="disable the run-level garbage-input gate")
     r.set_defaults(fn=cmd_run)
     e = sub.add_parser("estimate", help="dry-run cost/time estimate")
     e.add_argument("input")

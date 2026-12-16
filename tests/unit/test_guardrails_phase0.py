@@ -135,6 +135,22 @@ def test_input_rules(tmp_path):
     assert invalid_reason("x" * 300) == "too_long"
     assert invalid_reason("株式会社 テスト") is None
     assert dedupe_key("Acme, Inc.") == dedupe_key("acme")
+    from sector_analyst.guardrails.input import InputRow, dedupe
+
+    mk = lambda i, n: InputRow(company_id=f"c{i}", row_index=i, raw_name=n, norm_name=n)  # noqa: E731
+    out = dedupe(
+        [
+            mk(0, "Vexium Robotics"),
+            mk(1, "Verium Robotics"),
+            mk(2, "Acme Robotics"),
+            mk(3, "Acme Health"),
+            mk(4, "Zarflow"),
+            mk(5, "Zarflow Inc"),
+            mk(6, "Halshift AI"),
+            mk(7, "HALSHIFT  AI"),
+        ]
+    )
+    assert [r.status for r in out] == [None, None, None, None, None, "skipped_invalid", None, "skipped_invalid"]
     names = [
         "Acme",
         "acme inc",

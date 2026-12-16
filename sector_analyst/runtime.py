@@ -31,6 +31,7 @@ class RunContext:
     transport: Any = None  # fetch transport: .get(url) -> RawResponse
     resolve: Callable[[str], list[str]] | None = None
     extract: Any = None  # tavily-extract style provider(url) -> text
+    embedder: Any = None  # embedding provider(texts) -> vectors (see tools/embed.py)
     breakers: dict[str, CircuitBreaker] = field(default_factory=dict)
     limiters: dict[str, TokenBucket] = field(default_factory=dict)
     sleep: Callable[[float], None] = time.sleep

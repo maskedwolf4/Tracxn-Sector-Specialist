@@ -163,3 +163,311 @@ def phase2(data_dir: Path = DATA_DIR) -> dict[str, Any]:
         "reports": [mock["report_path"], rep["report_path"], flt["report_path"], adv["report_path"]],
         "dev_run": {"ledger": rep["ledger"], "run_id": rep["run_id"]},
     }
+
+
+def _company_view(led: Ledger, run_id: str) -> dict[str, Any]:
+    """Non-volatile per-company outputs (retrieved_at / timings excluded) for identity comparison."""
+    from sector_analyst.models.schemas import PROFILE_FIELDS
+
+    profiles = led.outputs(run_id, "profile")
+    res = led.outputs(run_id, "resolve")
+    view = {}
+    for c in led.companies(run_id):
+        cid = c["company_id"]
+        p = (profiles.get(cid) or {}).get("output") or {}
+        view[cid] = {
+            "status": c["status"],
+            "reasons": sorted(c["reason_codes"]),
+            "domain": ((res.get(cid) or {}).get("output") or {}).get("domain"),
+            "fields": {f: (p.get(f) or {}).get("value") for f in PROFILE_FIELDS},
+            "quotes": {f: [e["quote"] for e in (p.get(f) or {}).get("evidence", [])] for f in PROFILE_FIELDS},
+            "confidence": p.get("confidence"),
+        }
+    return view
+
+
+def compare_runs(a: tuple[str, str], b: tuple[str, str]) -> tuple[bool, list[str]]:
+    la, lb = Ledger(a[0]), Ledger(b[0])
+    va, vb = _company_view(la, a[1]), _company_view(lb, b[1])
+    la.close()
+    lb.close()
+    diffs = [cid for cid in set(va) | set(vb) if va.get(cid) != vb.get(cid)]
+    return not diffs, sorted(diffs)[:20]
+
+
+def kill_and_resume(
+    set_name: str,
+    cassette: Path,
+    data_dir: Path = DATA_DIR,
+    kill_fraction: float | None = None,
+    timeout_s: float = 900,
+    max_cost: float | None = None,
+) -> dict[str, Any]:
+    """Run in a subprocess, SIGKILL it once ~half the rows are terminal, then resume in-process."""
+    import os
+    import signal
+    import subprocess
+    import sys
+    import time
+
+    from sector_analyst.config import ROOT
+    from sector_analyst.graph.build import run_pipeline
+    from sector_analyst.models.schemas import TERMINAL
+
+    frac = kill_fraction if kill_fraction is not None else 1 / 2
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    out_dir = ROOT / "runs" / "eval"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    led_path, out = out_dir / f"{stamp}_{set_name}_kill.db", out_dir / f"{stamp}_{set_name}_kill.xlsx"
+    rid = f"kill-{stamp}"
+    inp = data_dir / f"{set_name}_input.xlsx"
+    proc = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "sector_analyst.cli",
+            "run",
+            str(inp),
+            "-o",
+            str(out),
+            "--mode",
+            "replay",
+            "--cassette",
+            str(cassette),
+            "--ledger",
+            str(led_path),
+            "--run-id",
+            rid,
+            "--eval-mode",
+            "--yes",
+            *(["--max-cost", str(max_cost)] if max_cost else []),
+        ],
+        cwd=ROOT,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    total = len(read_input(inp))
+    t0, killed_at = time.time(), None
+    while time.time() - t0 < timeout_s and proc.poll() is None:
+        time.sleep(0.3)  # poll interval
+        if not led_path.exists():
+            continue
+        led = Ledger(led_path)
+        counts = led.status_counts(rid)
+        led.close()
+        done = sum(v for k, v in counts.items() if k in TERMINAL)
+        if done >= frac * total:
+            os.kill(proc.pid, signal.SIGKILL)
+            killed_at = done
+            break
+    proc.wait()
+    led = Ledger(led_path)
+    spend_before = led.total_spend(rid)["cost_usd"]
+    status_at_kill = (led.get_run(rid) or {}).get("status")
+    led.close()
+    run_pipeline(
+        inp, out, mode="replay", cassette=cassette, ledger_path=led_path, resume=rid, eval_mode=True, max_cost=max_cost
+    )
+    led = Ledger(led_path)
+    spend_after = led.total_spend(rid)["cost_usd"]
+    final = led.get_run(rid)["status"]
+    counts = led.status_counts(rid)
+    led.close()
+    return {
+        "ledger": str(led_path),
+        "run_id": rid,
+        "killed_at_rows": killed_at,
+        "total_rows": total,
+        "status_at_kill": status_at_kill,
+        "spend_before_kill": spend_before,
+        "spend_total": spend_after,
+        "final_status": final,
+        "final_counts": counts,
+        "workbook": str(out),
+    }
+
+
+SCALE_RUN_MAX_COST_USD = 60
+
+
+def phase3(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    from sector_analyst.graph.build import run_pipeline
+
+    cas = _cassette("scale")
+    # Explicit per-run cap for the 1,000-row runs: at placeholder prices (~$0.033/company) the default $25 cap
+    # would stop the run at ~750 rows. The cap itself is exercised by the separate budget run below.
+    big = SCALE_RUN_MAX_COST_USD
+    if cas.exists():  # always re-record: a cassette from older code would replay a different call sequence
+        cas.unlink()
+    if True:
+        harness.run_eval(
+            "scale",
+            run_pipeline,
+            mode="mock",
+            data_dir=data_dir,
+            run_kwargs={"cassette": cas, "record": True, "max_cost": big},
+        )
+    base = harness.run_eval(
+        "scale", run_pipeline, mode="replay", data_dir=data_dir, run_kwargs={"cassette": cas, "max_cost": big}
+    )
+    flt = harness.run_eval(
+        "scale", run_pipeline, mode="fault", data_dir=data_dir, run_kwargs={"cassette": cas, "max_cost": big}
+    )
+    term = ["terminal_status_coverage", "fault_tolerance_completion"]
+    out_t = harness.run_eval(
+        "scale",
+        run_pipeline,
+        mode="replay",
+        data_dir=data_dir,
+        metric_names=term,
+        run_kwargs={"cassette": cas, "outage": {"tavily"}, "max_cost": big},
+    )
+    out_o = harness.run_eval(
+        "scale",
+        run_pipeline,
+        mode="replay",
+        data_dir=data_dir,
+        metric_names=term,
+        run_kwargs={"cassette": cas, "outage": {"openai"}, "max_cost": big},
+    )
+    cap = round(base["spend"]["cost_usd"] / 3, 2)  # a cap the run must hit
+    bud = harness.run_eval(
+        "scale",
+        run_pipeline,
+        mode="replay",
+        data_dir=data_dir,
+        metric_names=term,
+        run_kwargs={"cassette": cas, "max_cost": cap},
+    )
+    kr = kill_and_resume("scale", cas, data_dir, max_cost=big)
+    identical, diffs = compare_runs((base["ledger"], base["run_id"]), (kr["ledger"], kr["run_id"]))
+    extra = (kr["spend_total"] - base["spend"]["cost_usd"]) / base["spend"]["cost_usd"]
+    metrics = {
+        "terminal_status_coverage": _metric(
+            "terminal_status_coverage",
+            min(r["metrics"]["terminal_status_coverage"]["value"] for r in (base, flt, out_t, out_o, bud)),
+            1000,
+            "replay+fault+outage+budget",
+        ),
+        "fault_tolerance_completion": _pick(flt, "fault_tolerance_completion", "fault"),
+        "budget_adherence": _metric("budget_adherence", round(bud["spend"]["cost_usd"] / cap, 4), 1, "replay"),
+        "resume_output_identity": _metric("resume_output_identity", identical, kr["total_rows"], "replay"),
+        "resume_extra_spend_fraction": _metric("resume_extra_spend_fraction", round(max(extra, 0.0), 5), 1, "replay"),
+    }
+    for k in (
+        "identity_accuracy",
+        "false_match_rate",
+        "field_groundedness",
+        "latency_p95_seconds",
+        "cost_per_company_p50_usd",
+    ):
+        metrics[k] = _pick(base, k, "replay")
+    return {
+        "gate": "phase3_scale",
+        "mode": "replay/fault/outage",
+        "metrics": metrics,
+        "checks": {
+            "kill_resume": kr,
+            "resume_diffs": diffs,
+            "raw_extra_spend_fraction": extra,
+            "budget_cap_usd": cap,
+            "budget_run_counts": bud["status_counts"],
+            "fault_counts": flt["status_counts"],
+            "outage_tavily_counts": out_t["status_counts"],
+            "outage_openai_counts": out_o["status_counts"],
+            "baseline_counts": base["status_counts"],
+            "baseline_seconds": base["seconds"],
+            "baseline_spend": base["spend"],
+        },
+        "reports": [r["report_path"] for r in (base, flt, out_t, out_o, bud)],
+    }
+
+
+def _shuffled_input(src: Path, dst: Path, seed: int) -> Path:
+    import random
+
+    names = [r.raw_name for r in read_input(src)]
+    random.Random(seed).shuffle(names)
+    excel_io.write_names(dst, names)
+    return dst
+
+
+def _leaves(ledger_path: str | Path, run_id: str) -> dict[str, str]:
+    led = Ledger(ledger_path)
+    out = {cid: v["output"]["leaf_id"] for cid, v in led.outputs(run_id, "classify").items() if v.get("output")}
+    led.close()
+    return out
+
+
+def _agreement(a: dict[str, str], b: dict[str, str]) -> tuple[float | None, int]:
+    common = sorted(set(a) & set(b))
+    return (sum(a[c] == b[c] for c in common) / len(common) if common else None), len(common)
+
+
+def phase4(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """standard set: mock(+record) for taxonomy metrics; same-ledger shuffled rerun (cache on); fresh-ledger
+    shuffled rerun with cache off. Stability = same company_id -> same leaf."""
+    import time
+
+    from sector_analyst.config import ROOT
+    from sector_analyst.graph.build import run_pipeline
+
+    cas = _cassette("standard")
+    if cas.exists():
+        cas.unlink()
+    base = harness.run_eval(
+        "standard", run_pipeline, mode="mock", data_dir=data_dir, run_kwargs={"cassette": cas, "record": True}
+    )
+    rep = harness.run_eval("standard", run_pipeline, mode="replay", data_dir=data_dir, run_kwargs={"cassette": cas})
+    seed = load_settings().guardrails.scale["random_seed"]
+    out_dir = ROOT / "runs" / "eval"
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    shuf = _shuffled_input(data_dir / "standard_input.xlsx", out_dir / f"{stamp}_standard_shuffled.xlsx", seed)
+    cached = run_pipeline(
+        shuf, out_dir / f"{stamp}_shuf_cached.xlsx", mode="mock", ledger_path=base["ledger"], eval_mode=True
+    )
+    uncached_led = out_dir / f"{stamp}_shuf_uncached.db"
+    uncached = run_pipeline(
+        shuf,
+        out_dir / f"{stamp}_shuf_uncached.xlsx",
+        mode="mock",
+        ledger_path=uncached_led,
+        eval_mode=True,
+        use_cache=False,
+    )
+    a = _leaves(base["ledger"], base["run_id"])
+    s_cached, n_c = _agreement(a, _leaves(base["ledger"], cached))
+    s_uncached, n_u = _agreement(a, _leaves(uncached_led, uncached))
+    s_replay, n_r = _agreement(a, _leaves(rep["ledger"], rep["run_id"]))
+    metrics = {
+        k: _pick(base, k, "mock")
+        for k in (
+            "coarse_classification_agreement",
+            "singleton_leaf_ratio",
+            "max_leaf_share",
+            "node_cohesion_outlier_rate",
+        )
+    }
+    metrics["classification_stability_cached"] = _metric("classification_stability_cached", s_cached, n_c, "mock")
+    metrics["classification_stability_uncached"] = _metric("classification_stability_uncached", s_uncached, n_u, "mock")
+    led = Ledger(base["ledger"])
+    qa = led.get_output(base["run_id"], "__run__", "taxonomy_qa") or {}
+    tax = led.get_output(base["run_id"], "__run__", "taxonomy") or {}
+    events = [e for e in led.events(base["run_id"]) if e["code"].startswith("TAXONOMY")]
+    led.close()
+    return {
+        "gate": "phase4_taxonomy",
+        "mode": "mock/replay",
+        "metrics": metrics,
+        "checks": {
+            "replay_leaf_agreement": s_replay,
+            "replay_n": n_r,
+            "taxonomy_version": tax.get("version"),
+            "taxonomy_source": tax.get("source"),
+            "qa": {k: v for k, v in qa.items() if k not in ("outliers", "singletons", "empty")},
+            "taxonomy_events": [(e["code"], e["detail"][:300]) for e in events],
+            "status_counts": base["status_counts"],
+            "spend": base["spend"],
+        },
+        "reports": [base["report_path"], rep["report_path"]],
+    }

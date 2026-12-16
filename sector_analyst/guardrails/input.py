@@ -120,24 +120,57 @@ def read_input(path: str | Path, max_rows: int | None = None) -> list[InputRow]:
     return dedupe(out)
 
 
+_DESCRIPTORS = {
+    "labs",
+    "lab",
+    "technologies",
+    "technology",
+    "tech",
+    "ai",
+    "hq",
+    "health",
+    "pay",
+    "robotics",
+    "software",
+    "systems",
+    "group",
+    "holdings",
+    "solutions",
+    "analytics",
+    "app",
+    "studio",
+    "io",
+}
+
+
+def split_key(key: str) -> tuple[str, frozenset[str]]:
+    """(distinctive core, descriptor words). Fuzzy matching applies to the core within equal descriptors."""
+    words = key.split()
+    core = " ".join(w for w in words if w not in _DESCRIPTORS) or key
+    return core, frozenset(w for w in words if w in _DESCRIPTORS)
+
+
 def dedupe(rows: list[InputRow]) -> list[InputRow]:
-    """Fuzzy duplicates (ratio >= dedupe.fuzzy_threshold) keep the first row; others link to it."""
+    """Fuzzy duplicates keep the first row; others link to it.
+
+    'X' vs 'X Inc' and case/whitespace variants are duplicates. The fuzzy ratio (dedupe.fuzzy_threshold) is
+    computed on the distinctive core name among rows with the same descriptor words, so shared words like
+    'Robotics' do not make 'Verium Robotics' a duplicate of 'Vexium Robotics'.
+    """
     threshold = load_settings().guardrails.dedupe["fuzzy_threshold"] * 100
-    kept_keys: list[str] = []
-    kept_ids: list[str] = []
-    seen_ids: dict[str, int] = {}
+    kept: dict[frozenset[str], tuple[list[str], list[str]]] = {}
     for row in rows:
         if row.status:
             continue
-        key = dedupe_key(row.norm_name)
-        match = process.extractOne(key, kept_keys, scorer=fuzz.ratio, score_cutoff=threshold) if kept_keys else None
-        if match is not None or row.company_id in seen_ids:
-            orig = kept_ids[match[2]] if match is not None else row.company_id
+        core, desc = split_key(dedupe_key(row.norm_name))
+        cores, ids = kept.setdefault(desc, ([], []))
+        match = process.extractOne(core, cores, scorer=fuzz.ratio, score_cutoff=threshold) if cores else None
+        if match is not None:
+            orig = ids[match[2]]
             row.status, row.duplicate_of = "skipped_invalid", orig
             row.reason_codes = sorted(set(row.reason_codes) | {"DUPLICATE_INPUT"})
             row.company_id = f"{orig}-dup{row.row_index}"
             continue
-        kept_keys.append(key)
-        kept_ids.append(row.company_id)
-        seen_ids[row.company_id] = row.row_index
+        cores.append(core)
+        ids.append(row.company_id)
     return rows

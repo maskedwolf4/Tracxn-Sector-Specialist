@@ -119,3 +119,20 @@ class HttpxTransport:
             raise ProviderError("timeout", url) from e
         except httpx.TransportError as e:
             raise ProviderError("connection_error", f"{url}: {e}") from e
+
+
+class OpenAIEmbedder:
+    """Embedding provider for tools/embed.py (model from config/models.json `embedding`)."""
+
+    def __init__(self, model: str) -> None:
+        if not os.environ.get("OPENAI_API_KEY"):
+            raise RuntimeError("OPENAI_API_KEY is not set")
+        self.model = model
+
+    def __call__(self, texts: list[str]) -> list[list[float]]:
+        from langchain_openai import OpenAIEmbeddings
+
+        try:
+            return OpenAIEmbeddings(model=self.model, max_retries=0).embed_documents(texts)
+        except Exception as e:  # mapped to an error class for the fallback chain
+            raise _classify(e) from e

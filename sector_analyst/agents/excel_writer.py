@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import json
 import statistics
-from collections import Counter
+from collections import Counter, defaultdict
 from pathlib import Path
 from typing import Any
 
 from sector_analyst.agents.base import agent_guard
-from sector_analyst.models.schemas import PROFILE_FIELDS, AgentResult
+from sector_analyst.models.schemas import PROFILE_FIELDS, AgentResult, TaxonomyNode
 from sector_analyst.resilience.fallback import run_chain
 from sector_analyst.resilience.retry import ProviderError
+from sector_analyst.store import taxonomy as tax_store
 from sector_analyst.tools import excel_io
 
 COMPANY_COLS = [
@@ -112,7 +113,96 @@ def run_report_sheet(ctx: Any, extra: dict[str, Any] | None = None) -> tuple[lis
     return ["key", "value"], rows
 
 
-SHEET_BUILDERS: dict[str, Any] = {}  # later phases register: Taxonomy, Landscape, Business Models, ...
+def _classified(ctx: Any) -> dict[str, dict[str, Any]]:
+    return {cid: v["output"] for cid, v in ctx.ledger.outputs(ctx.run_id, "classify").items() if v.get("output")}
+
+
+def taxonomy_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
+    tax = tax_store.latest(ctx)
+    cols = [
+        "level",
+        "node_id",
+        "name",
+        "path",
+        "definition",
+        "inclusion_rule",
+        "companies",
+        "is_leaf",
+        "version",
+        "source",
+    ]
+    if tax is None:
+        return cols, []
+    counts = Counter(r["leaf_id"] for r in _classified(ctx).values())
+    rows: list[list[Any]] = []
+
+    def total(n: TaxonomyNode) -> int:
+        return counts[n.id] + sum(total(c) for c in n.children)
+
+    def walk(n: TaxonomyNode, level: int, path: list[str]) -> None:
+        p = [*path, n.name]
+        rows.append(
+            [
+                level,
+                n.id,
+                ("  " * (level - 1)) + n.name,
+                " > ".join(p),
+                n.definition,
+                n.inclusion_rule,
+                total(n),
+                not n.children,
+                tax.version,
+                tax.source,
+            ]
+        )
+        for c in n.children:
+            walk(c, level + 1, p)
+
+    for n in tax.nodes:
+        walk(n, 1, [])
+    return cols, rows
+
+
+def landscape_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
+    cols = ["industry", "market", "leaf", "leaf_id", "companies", "share", "avg_confidence", "example_companies"]
+    tax = tax_store.latest(ctx)
+    if tax is None:
+        return cols, []
+    names: dict[str, str] = {}
+
+    def walk(n: TaxonomyNode) -> None:
+        names[n.id] = n.name
+        for c in n.children:
+            walk(c)
+
+    for n in tax.nodes:
+        walk(n)
+    comps = {c["company_id"]: c["raw_name"] for c in ctx.ledger.companies(ctx.run_id)}
+    by_leaf: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for cid, r in _classified(ctx).items():
+        by_leaf[r["leaf_id"]].append({**r, "name": comps.get(cid, cid)})
+    total = sum(len(v) for v in by_leaf.values()) or 1
+    rows = []
+    for lf in tax.leaf_ids():
+        members = sorted(by_leaf.get(lf, []), key=lambda r: (-r["confidence"], r["name"]))
+        parts = lf.split(".")
+        rows.append(
+            [
+                names.get(parts[0], parts[0]),
+                names.get(".".join(parts[:2]), "") if len(parts) > 1 else "",
+                names.get(lf, lf),
+                lf,
+                len(members),
+                round(len(members) / total, 4),
+                round(sum(r["confidence"] for r in members) / len(members), 3) if members else None,
+                ", ".join(r["name"] for r in members[:5]),
+            ]
+        )
+    rows.sort(key=lambda r: (-r[4], r[3]))
+    return cols, rows
+
+
+SHEET_BUILDERS: dict[str, Any] = {"Taxonomy": taxonomy_sheet, "Landscape": landscape_sheet}
 
 
 @agent_guard("excel")

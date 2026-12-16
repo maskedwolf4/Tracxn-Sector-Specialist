@@ -1,0 +1,176 @@
+{
+ "set": "gate_phase3",
+ "mode": "replay/fault/outage",
+ "gate": "phase3_scale",
+ "metrics": {
+  "terminal_status_coverage": {
+   "value": 1.0,
+   "n": 1000,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "replay+fault+outage+budget"
+  },
+  "fault_tolerance_completion": {
+   "value": 0.982,
+   "n": 1000,
+   "target": 0.98,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9717,
+    0.9886
+   ],
+   "mode": "fault"
+  },
+  "budget_adherence": {
+   "value": 0.9995,
+   "n": 1,
+   "target": 1.05,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "mode": "replay"
+  },
+  "resume_output_identity": {
+   "value": false,
+   "n": 1000,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": false,
+   "mode": "replay"
+  },
+  "resume_extra_spend_fraction": {
+   "value": 0.00024,
+   "n": 1,
+   "target": 0.02,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "mode": "replay"
+  },
+  "identity_accuracy": {
+   "value": 1.0,
+   "n": 920,
+   "target": 0.9,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9958,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "false_match_rate": {
+   "value": 0.0,
+   "n": 1000,
+   "target": 0.03,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.0,
+    0.0038
+   ],
+   "mode": "replay"
+  },
+  "field_groundedness": {
+   "value": 1.0,
+   "n": 10063,
+   "target": 0.95,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9996,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "latency_p95_seconds": {
+   "value": 2.601,
+   "n": 1000,
+   "target": 180,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": null,
+   "mode": "replay"
+  },
+  "cost_per_company_p50_usd": {
+   "value": 0.0326,
+   "n": 1000,
+   "target": 0.15,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": null,
+   "mode": "replay"
+  }
+ },
+ "checks": {
+  "kill_resume": {
+   "ledger": "/home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216_082531_scale_kill.db",
+   "run_id": "kill-20261216_082531",
+   "killed_at_rows": 506,
+   "total_rows": 1000,
+   "status_at_kill": "running",
+   "spend_before_kill": 16.7839797,
+   "spend_total": 33.47171135,
+   "final_status": "completed",
+   "final_counts": {
+    "failed": 1,
+    "needs_review": 100,
+    "ok": 866,
+    "ok_degraded": 33
+   },
+   "workbook": "/home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216_082531_scale_kill.xlsx"
+  },
+  "resume_diffs": [
+   "138e63e33c71"
+  ],
+  "raw_extra_spend_fraction": 0.00023906493563498793,
+  "budget_cap_usd": 11.15,
+  "budget_run_counts": {
+   "needs_review": 32,
+   "ok": 308,
+   "skipped_budget": 660
+  },
+  "fault_counts": {
+   "failed": 18,
+   "needs_review": 99,
+   "ok": 729,
+   "ok_degraded": 154
+  },
+  "outage_tavily_counts": {
+   "failed": 508,
+   "needs_review": 56,
+   "ok_degraded": 436
+  },
+  "outage_openai_counts": {
+   "failed": 1000
+  },
+  "baseline_counts": {
+   "needs_review": 100,
+   "ok": 867,
+   "ok_degraded": 33
+  },
+  "baseline_seconds": 72.36,
+  "baseline_spend": {
+   "cost_usd": 33.463711350000004,
+   "tokens": 1954036,
+   "calls": 6117
+  }
+ },
+ "reports": [
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_081942_scale_replay.json",
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_082434_scale_fault.json",
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_082513_scale_replay.json",
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_082517_scale_replay.json",
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_082531_scale_replay.json"
+ ]
+}

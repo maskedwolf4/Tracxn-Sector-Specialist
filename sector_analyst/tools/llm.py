@@ -111,6 +111,7 @@ def structured(
     if use_cache:
         hit = cache.get(ctx, "llm", key)
         if hit is not None:
+            ctx.budget.reserve(company_id, "llm", 0.0)  # cache hits use the call cap too (cold == warm path)
             try:
                 return LLMResult(
                     schema.model_validate(hit["value"]),

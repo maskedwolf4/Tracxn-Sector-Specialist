@@ -125,15 +125,24 @@ class Ledger:
             args.append(json.dumps(sorted(set(reason_codes))))
         self._x(f"UPDATE companies SET {', '.join(sets)} WHERE run_id=? AND company_id=?", (*args, run_id, company_id))
 
+    def company_status(self, run_id: str, company_id: str) -> str | None:
+        rows = self._x("SELECT status FROM companies WHERE run_id=? AND company_id=?", (run_id, company_id))
+        return rows[0]["status"] if rows else None
+
+    @staticmethod
+    def _company_row(r: sqlite3.Row) -> dict[str, Any]:
+        d = dict(r)
+        d["reason_codes"] = json.loads(d["reason_codes"] or "[]")
+        d["hints"] = json.loads(d.pop("hints_json") or "{}")
+        return d
+
+    def company(self, run_id: str, company_id: str) -> dict[str, Any] | None:
+        rows = self._x("SELECT * FROM companies WHERE run_id=? AND company_id=?", (run_id, company_id))
+        return self._company_row(rows[0]) if rows else None
+
     def companies(self, run_id: str) -> list[dict[str, Any]]:
         rows = self._x("SELECT * FROM companies WHERE run_id=? ORDER BY row_index", (run_id,))
-        out = []
-        for r in rows:
-            d = dict(r)
-            d["reason_codes"] = json.loads(d["reason_codes"] or "[]")
-            d["hints"] = json.loads(d.pop("hints_json") or "{}")
-            out.append(d)
-        return out
+        return [self._company_row(r) for r in rows]
 
     def status_counts(self, run_id: str) -> dict[str, int]:
         rows = self._x(
