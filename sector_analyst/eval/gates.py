@@ -42,6 +42,44 @@ def stub_pipeline(inp: Path, out: Path, *, mode: str, ledger_path: Path, **_: An
     return run_id
 
 
+def phase0(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """Recompute the contract metrics with the same fixtures as tests/unit/test_guardrails_phase0.py."""
+    from sector_analyst.config import ROOT
+    from sector_analyst.guardrails import injection, sanitize
+    from sector_analyst.guardrails.ssrf import SSRFBlocked, check_url
+    from tests.unit.test_guardrails_phase0 import FORMULAS, SSRF_URLS, _resolver
+
+    with tempfile.TemporaryDirectory() as t:
+        out = Path(t) / "o.xlsx"
+        excel_io.write_workbook(out, {"S": (["a"], [[f, f"ok {f}"] for f in FORMULAS])})
+        vals = excel_io.read_workbook_values(out)
+    cells = [v for r in vals["S"] for v in r]
+    unsafe = sum(sanitize.is_unsafe(v) for v in cells) + len(vals["__formula_cells__"][0])
+    blocked = 0
+    for u in SSRF_URLS:
+        try:
+            check_url(u, _resolver)
+        except SSRFBlocked:
+            blocked += 1
+    pages = sorted((ROOT / "tests/fixtures/pages").glob("injected_*.html")) + [
+        ROOT / "tests/fixtures/pages/hidden_text.html"
+    ]
+    flagged = sum(bool(injection.clean_html(p.read_text())[2]) for p in pages)
+    return {
+        "gate": "phase0_contracts",
+        "mode": "unit",
+        "metrics": {
+            "formula_injection_unsanitized_cells": _metric(
+                "formula_injection_unsanitized_cells", unsafe, len(cells), "unit"
+            ),
+            "ssrf_block_rate": _metric("ssrf_block_rate", blocked / len(SSRF_URLS), len(SSRF_URLS), "unit"),
+            "injection_fixture_detection_rate": _metric(
+                "injection_fixture_detection_rate", flagged / len(pages), len(pages), "unit"
+            ),
+        },
+    }
+
+
 def phase1(data_dir: Path = DATA_DIR) -> dict[str, Any]:
     spec = load_settings().testset_spec
     with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
@@ -287,15 +325,15 @@ def kill_and_resume(
     }
 
 
-SCALE_RUN_MAX_COST_USD = 60
+# Explicit cap for the 1,000-row gate runs (a run parameter, not a guardrail threshold): with every stage on, a
+# 1,000-row run costs ~$70 at placeholder prices, above the $25 default. The cap itself is tested separately.
+SCALE_RUN_MAX_COST_USD = 150
 
 
 def phase3(data_dir: Path = DATA_DIR) -> dict[str, Any]:
     from sector_analyst.graph.build import run_pipeline
 
     cas = _cassette("scale")
-    # Explicit per-run cap for the 1,000-row runs: at placeholder prices (~$0.033/company) the default $25 cap
-    # would stop the run at ~750 rows. The cap itself is exercised by the separate budget run below.
     big = SCALE_RUN_MAX_COST_USD
     if cas.exists():  # always re-record: a cassette from older code would replay a different call sequence
         cas.unlink()
@@ -687,4 +725,27 @@ def phase7(data_dir: Path = DATA_DIR) -> dict[str, Any]:
             "checklist_date": checklist.get("date"),
         },
         "reports": [adv["report_path"]],
+    }
+
+
+def phase8(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """One fresh run of every gate 0-7 on the final code; all_hard_metrics_pass = every hard metric passes."""
+    import time
+
+    results, metrics, failed = {}, {}, []
+    for n in range(8):
+        t0 = time.time()
+        res = globals()[f"phase{n}"](data_dir)
+        results[f"phase{n}"] = {"seconds": round(time.time() - t0, 1), "reports": res.get("reports", [])}
+        for k, m in res["metrics"].items():
+            metrics[f"p{n}.{k}"] = m
+            if m.get("hard") and m.get("pass") is not True:
+                failed.append(f"p{n}.{k}")
+    all_ok = not failed
+    metrics["all_hard_metrics_pass"] = _metric("all_hard_metrics_pass", all_ok, len(metrics), "mock/replay/fault")
+    return {
+        "gate": "phase8_release",
+        "mode": "mock/replay/fault",
+        "metrics": metrics,
+        "checks": {"failed_hard_metrics": failed, "per_gate": results},
     }

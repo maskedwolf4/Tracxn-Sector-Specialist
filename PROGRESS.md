@@ -15,7 +15,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 5 | Business model, competitors, opinion | done | pass (replay; 1 soft metric fails, see notes) | 2026-12-16 |
 | 6 | Review loop and feedback memory | done | pass (mock) | 2026-12-16 |
 | 7 | Streamlit UI and full workbook | done | pass (mock + manual walkthrough) | 2026-12-16 |
-| 8 | Release hardening | not started | — | — |
+| 8 | Release hardening | in progress | — | — |
 
 Status values: `not started`, `in progress`, `gate failed`, `done`.
 
@@ -204,6 +204,10 @@ Command: `python -m sector_analyst.cli gate 7` → `GATE PASS` (report `eval/rep
 | formula_injection_unsanitized_cells (8-sheet adversarial workbook) | == 0 | 0 | 3149 | yes | PASS |
 
 Walkthrough (README "UI walkthrough"): upload sample → estimate → start → edit node name + freeze (`TAXONOMY_EDITED`, edited name in v1) → correct an unclassified company in the review queue → loop back → approve → landscape + download; workbook has 8 sheets, 0 formula cells, correction in Corrections Log. Reloaded the tab twice during a 60-row run (0/60 → 49/60 → completed). Three UI bugs found and fixed during the walkthrough (see `eval/ui_checklist.json`).
+
+### Phase 8 — in progress (2026-12-16)
+Done: `gates.phase0` runner (`gate 0` PASS, report `eval/reports/20261216_094059_gate_phase0_unit.json`); `gates.phase8` aggregate runner (fresh run of gates 0–7 → `all_hard_metrics_pass`); `SCALE_RUN_MAX_COST_USD` raised to 150 (all stages now run at scale, ~$70 at placeholder prices); README written (install, sample, UI walkthrough, eval reproduction, live mode).
+Next (resume here): 1) `python -m sector_analyst.cli gate 8` in the background (~30–40 min) and record its table; fix anything that fails on the final code. 2) Refresh `requirements.lock` (`uv pip freeze`). 3) README: results table from gate 8 + optional LangSmith tracing note + 5-minute demo script. 4) Final guardrail audit, ruff, slow tests; commit `phase8: ...`.
 
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |

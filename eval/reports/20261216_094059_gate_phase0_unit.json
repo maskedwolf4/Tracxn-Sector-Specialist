@@ -1,0 +1,34 @@
+{
+ "set": "gate_phase0",
+ "mode": "unit",
+ "gate": "phase0_contracts",
+ "metrics": {
+  "formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 16,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "unit"
+  },
+  "ssrf_block_rate": {
+   "value": 1.0,
+   "n": 12,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "unit"
+  },
+  "injection_fixture_detection_rate": {
+   "value": 1.0,
+   "n": 6,
+   "target": 1.0,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "mode": "unit"
+  }
+ }
+}
