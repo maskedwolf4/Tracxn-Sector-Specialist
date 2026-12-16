@@ -182,6 +182,8 @@ def make_context(
         spent_cost=spent,
         spent_by_company=ledger.spend_by_company(run_id),
         calls_by_company=calls,
+        run_calls=ledger.run_calls(run_id),
+        on_reserve=lambda kind: ledger.add_run_call(run_id, kind),
     )
     ctx = RunContext(run_id=run_id, ledger=ledger, budget=budget, mode=mode, eval_mode=eval_mode, use_cache=use_cache)
     replay.wire(ctx, cassette=cassette, record=record, outage=outage)

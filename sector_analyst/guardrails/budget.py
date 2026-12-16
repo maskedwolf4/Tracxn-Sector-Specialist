@@ -38,6 +38,8 @@ class Budget:
         spent_cost: float = 0.0,
         spent_by_company: dict[str, float] | None = None,
         calls_by_company: dict[str, dict[str, int]] | None = None,
+        run_calls: dict[str, int] | None = None,
+        on_reserve: Any = None,
     ):
         b = load_settings().guardrails.budget
         self.run_limits = b.per_run.model_copy()
@@ -47,6 +49,8 @@ class Budget:
         self.clock = clock
         self._lock = threading.Lock()
         self.run = _Counter(cost=spent_cost, started=clock())
+        self.run.calls.update(run_calls or {})  # resume: run caps continue (a call in flight at a kill counts twice)
+        self.on_reserve = on_reserve
         self.companies: dict[str, _Counter] = defaultdict(lambda: _Counter(started=clock()))
         for cid, c in (spent_by_company or {}).items():
             if cid:
@@ -93,6 +97,8 @@ class Budget:
             self.run.calls[kind] += 1
             if company_id:
                 self.companies[company_id].calls[kind] += 1
+            if self.on_reserve is not None:
+                self.on_reserve(kind)
 
     def charge(self, company_id: str | None, cost: float, tokens: int = 0) -> None:
         with self._lock:

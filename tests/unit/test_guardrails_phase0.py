@@ -212,3 +212,19 @@ def test_quote_grounding():
     assert quote_found("a SaaS platform that help retailers forecast demand", text)
     assert not quote_found("raised $50 million in Series B funding", text)
     assert not quote_found("SaaS", text)
+
+
+def test_run_call_caps_survive_resume(tmp_path):
+    """A resumed run continues the run-level call counts; it must not get a fresh search allowance."""
+    from sector_analyst.graph.build import make_context
+    from sector_analyst.store.ledger import Ledger
+
+    led = Ledger(tmp_path / "l.db")
+    led.create_run("r", "h", "c", "mock", {})
+    ctx = make_context(mode="mock", run_id="r", ledger=led)
+    lim = ctx.budget.run_limits.max_searches
+    for _ in range(lim):
+        ctx.budget.reserve(None, "search")
+    resumed = make_context(mode="mock", run_id="r", ledger=led)  # same ledger, as after a kill
+    with pytest.raises(BudgetExceeded):
+        resumed.budget.reserve(None, "search")

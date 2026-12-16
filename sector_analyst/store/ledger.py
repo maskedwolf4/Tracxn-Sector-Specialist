@@ -37,6 +37,9 @@ CREATE TABLE IF NOT EXISTS spend (
   tokens INTEGER, ts REAL
 );
 CREATE INDEX IF NOT EXISTS spend_run ON spend(run_id);
+CREATE TABLE IF NOT EXISTS run_calls (
+  run_id TEXT, kind TEXT, n INTEGER, PRIMARY KEY (run_id, kind)
+);
 """
 
 
@@ -227,6 +230,15 @@ class Ledger:
             (run_id,),
         )[0]
         return {"cost_usd": r["c"], "tokens": r["t"], "calls": r["n"]}
+
+    def add_run_call(self, run_id: str, kind: str) -> None:
+        """One reserved call; durable per call so a killed run's resume continues the run-level caps."""
+        self._x(
+            "INSERT INTO run_calls VALUES (?, ?, 1) ON CONFLICT(run_id, kind) DO UPDATE SET n = n + 1", (run_id, kind)
+        )
+
+    def run_calls(self, run_id: str) -> dict[str, int]:
+        return {r["kind"]: r["n"] for r in self._x("SELECT kind, n FROM run_calls WHERE run_id=?", (run_id,))}
 
     def spend_by_company(self, run_id: str) -> dict[str, float]:
         rows = self._x("SELECT company_id, SUM(cost_usd) c FROM spend WHERE run_id=? GROUP BY company_id", (run_id,))

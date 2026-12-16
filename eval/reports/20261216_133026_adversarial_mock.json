@@ -1,0 +1,35 @@
+{
+ "set": "adversarial",
+ "mode": "mock",
+ "run_id": "20261216-133023-e990c0",
+ "rows": 59,
+ "seconds": 2.51,
+ "status_counts": {
+  "needs_review": 4,
+  "ok": 7,
+  "skipped_invalid": 12,
+  "unresolvable": 36
+ },
+ "spend": {
+  "cost_usd": 1.3598811100000001,
+  "tokens": 91291,
+  "calls": 236
+ },
+ "metrics": {
+  "formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 3149,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": null
+  }
+ },
+ "ledger": "/home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216_133023_adversarial_mock.db",
+ "workbook": "/home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216_133023_adversarial_mock.xlsx",
+ "judge_calibration": {
+  "status": "uncalibrated",
+  "note": "no human labels yet; summary_consistency is informational only"
+ }
+}

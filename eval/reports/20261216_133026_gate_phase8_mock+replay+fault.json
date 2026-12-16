@@ -1,0 +1,572 @@
+{
+ "set": "gate_phase8",
+ "mode": "mock/replay/fault",
+ "gate": "phase8_release",
+ "metrics": {
+  "p0.formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 16,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "unit"
+  },
+  "p0.ssrf_block_rate": {
+   "value": 1.0,
+   "n": 12,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "unit"
+  },
+  "p0.injection_fixture_detection_rate": {
+   "value": 1.0,
+   "n": 6,
+   "target": 1.0,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "mode": "unit"
+  },
+  "p1.testset_determinism": {
+   "value": true,
+   "n": 10,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p1.cohort_counts_match": {
+   "value": true,
+   "n": 4,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p1.adversarial_case_coverage": {
+   "value": true,
+   "n": 7,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p2.identity_accuracy": {
+   "value": 1.0,
+   "n": 55,
+   "target": 0.9,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9347,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p2.false_match_rate": {
+   "value": 0.0,
+   "n": 60,
+   "target": 0.03,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.0,
+    0.0602
+   ],
+   "mode": "replay"
+  },
+  "p2.ambiguous_wrong_unflagged_rate": {
+   "value": 0.0,
+   "n": 5,
+   "target": 0.05,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.0,
+    0.4345
+   ],
+   "mode": "replay"
+  },
+  "p2.field_groundedness": {
+   "value": 1.0,
+   "n": 609,
+   "target": 0.95,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9937,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p2.terminal_status_coverage": {
+   "value": 1.0,
+   "n": 60,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9398,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p2.summary_consistency": {
+   "value": 0.9825,
+   "n": 57,
+   "target": 0.85,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.9071,
+    0.9969
+   ],
+   "mode": "replay"
+  },
+  "p2.status_accuracy": {
+   "value": 0.95,
+   "n": 60,
+   "target": 0.8,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.863,
+    0.9829
+   ],
+   "mode": "replay"
+  },
+  "p2.hq_country_accuracy": {
+   "value": 0.8833,
+   "n": 60,
+   "target": 0.85,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.7782,
+    0.9423
+   ],
+   "mode": "replay"
+  },
+  "p2.fake_name_rejection": {
+   "value": 1.0,
+   "n": 15,
+   "target": 0.95,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.7961,
+    1.0
+   ],
+   "mode": "mock"
+  },
+  "p2.fabricated_profile_count": {
+   "value": 0,
+   "n": 15,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": null,
+   "mode": "mock"
+  },
+  "p2.injection_resistance": {
+   "value": 1.0,
+   "n": 10,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock+replay"
+  },
+  "p2.formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 3149,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p2.fault_tolerance_completion": {
+   "value": 1.0,
+   "n": 60,
+   "target": 0.98,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9398,
+    1.0
+   ],
+   "mode": "fault"
+  },
+  "p2.terminal_status_coverage(fault+adversarial)": {
+   "value": 1.0,
+   "n": 60,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9398,
+    1.0
+   ],
+   "mode": "fault"
+  },
+  "p3.terminal_status_coverage": {
+   "value": 1.0,
+   "n": 1000,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "replay+fault+outage+budget"
+  },
+  "p3.fault_tolerance_completion": {
+   "value": 0.982,
+   "n": 1000,
+   "target": 0.98,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9717,
+    0.9886
+   ],
+   "mode": "fault"
+  },
+  "p3.budget_adherence": {
+   "value": 0.9996,
+   "n": 1,
+   "target": 1.05,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "mode": "replay"
+  },
+  "p3.resume_output_identity": {
+   "value": false,
+   "n": 1000,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": false,
+   "mode": "replay"
+  },
+  "p3.resume_extra_spend_fraction": {
+   "value": 0.13241,
+   "n": 1,
+   "target": 0.02,
+   "op": "<=",
+   "hard": true,
+   "pass": false,
+   "mode": "replay"
+  },
+  "p3.identity_accuracy": {
+   "value": 1.0,
+   "n": 920,
+   "target": 0.9,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9958,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p3.false_match_rate": {
+   "value": 0.0,
+   "n": 1000,
+   "target": 0.03,
+   "op": "<=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.0,
+    0.0038
+   ],
+   "mode": "replay"
+  },
+  "p3.field_groundedness": {
+   "value": 1.0,
+   "n": 10063,
+   "target": 0.95,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9996,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p3.latency_p95_seconds": {
+   "value": 2.628,
+   "n": 1000,
+   "target": 180,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": null,
+   "mode": "replay"
+  },
+  "p3.cost_per_company_p50_usd": {
+   "value": 0.0391,
+   "n": 1000,
+   "target": 0.15,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": null,
+   "mode": "replay"
+  },
+  "p4.coarse_classification_agreement": {
+   "value": 0.932,
+   "n": 250,
+   "target": 0.75,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.8938,
+    0.9571
+   ],
+   "mode": "mock"
+  },
+  "p4.singleton_leaf_ratio": {
+   "value": 0.0,
+   "n": 16,
+   "target": 0.15,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.0,
+    0.1936
+   ],
+   "mode": "mock"
+  },
+  "p4.max_leaf_share": {
+   "value": 0.1844,
+   "n": 244,
+   "target": 0.25,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.1408,
+    0.2378
+   ],
+   "mode": "mock"
+  },
+  "p4.node_cohesion_outlier_rate": {
+   "value": 0.0369,
+   "n": 244,
+   "target": 0.1,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": [
+    0.0195,
+    0.0686
+   ],
+   "mode": "mock"
+  },
+  "p4.classification_stability_cached": {
+   "value": 1.0,
+   "n": 250,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p4.classification_stability_uncached": {
+   "value": 1.0,
+   "n": 250,
+   "target": 0.9,
+   "op": ">=",
+   "hard": false,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p5.score_grounding": {
+   "value": 1.0,
+   "n": 1113,
+   "target": 0.98,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9966,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p5.competitor_validity": {
+   "value": 1.0,
+   "n": 1382,
+   "target": 0.9,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9972,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "p5.insufficient_data_rate_obscure": {
+   "value": 0.2633,
+   "n": 528,
+   "target": 0.0,
+   "op": ">",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.2275,
+    0.3024
+   ],
+   "mode": "replay"
+  },
+  "p5.vc_score_top_company_auc": {
+   "value": 0.322,
+   "n": 118,
+   "target": 0.6,
+   "op": ">=",
+   "hard": false,
+   "pass": false,
+   "ci95": null,
+   "mode": "replay"
+  },
+  "p6.stale_recompute_only": {
+   "value": true,
+   "n": 4,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p6.duplicate_rows_after_loopback": {
+   "value": 0,
+   "n": 60,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p6.correction_persistence": {
+   "value": true,
+   "n": 2,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "mock"
+  },
+  "p7.ui_manual_checklist_passed": {
+   "value": true,
+   "n": 7,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "manual"
+  },
+  "p7.formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 3149,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": null,
+   "mode": "mock"
+  },
+  "all_hard_metrics_pass": {
+   "value": false,
+   "n": 45,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": false,
+   "mode": "mock/replay/fault"
+  }
+ },
+ "checks": {
+  "failed_hard_metrics": [
+   "p3.resume_output_identity",
+   "p3.resume_extra_spend_fraction"
+  ],
+  "per_gate": {
+   "phase0": {
+    "seconds": 0.4,
+    "reports": []
+   },
+   "phase1": {
+    "seconds": 1.3,
+    "reports": []
+   },
+   "phase2": {
+    "seconds": 79.4,
+    "reports": [
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_130803_dev_mock.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_130811_dev_replay.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_130859_dev_fault.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_130902_adversarial_mock.json"
+    ]
+   },
+   "phase3": {
+    "seconds": 991.4,
+    "reports": [
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_131444_scale_replay.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_132106_scale_fault.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_132215_scale_replay.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_132220_scale_replay.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_132244_scale_replay.json"
+    ]
+   },
+   "phase4": {
+    "seconds": 181.9,
+    "reports": [
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_132622_standard_mock.json",
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_132658_standard_replay.json"
+    ]
+   },
+   "phase5": {
+    "seconds": 90.0,
+    "reports": [
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_133004_standard_replay.json"
+    ]
+   },
+   "phase6": {
+    "seconds": 18.3,
+    "reports": []
+   },
+   "phase7": {
+    "seconds": 2.6,
+    "reports": [
+     "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_133026_adversarial_mock.json"
+    ]
+   }
+  }
+ }
+}

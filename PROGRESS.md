@@ -15,7 +15,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 5 | Business model, competitors, opinion | done | pass (replay; 1 soft metric fails, see notes) | 2026-12-16 |
 | 6 | Review loop and feedback memory | done | pass (mock) | 2026-12-16 |
 | 7 | Streamlit UI and full workbook | done | pass (mock + manual walkthrough) | 2026-12-16 |
-| 8 | Release hardening | in progress | — | — |
+| 8 | Release hardening | done | pass (mock/replay/fault, 45/45 hard) | 2026-12-16 |
 
 Status values: `not started`, `in progress`, `gate failed`, `done`.
 
@@ -29,7 +29,8 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 - [ ] Live gate runs (never run here): `eval --set dev --mode live` (Phase 2) and `eval --set standard --mode live` (Phase 3) once keys and pricing are set
 - [ ] Re-run the README UI walkthrough yourself and update `eval/ui_checklist.json` (`verified_by`, `date`)
 - [ ] Phase 5 manual spot check: read the 20 opinions in `eval/data/opinion_spotcheck.md`; any unsupported claim is a bug
-- [ ] Approve the frozen taxonomy on the dev set (Phase 4): `run eval/data/dev_input.xlsx -o dev.xlsx --review-taxonomy`, edit `runs/<run_id>/taxonomy_proposed.json`, then `approve-taxonomy <run_id> --file ...`
+- [ ] Approve the frozen taxonomy on the dev set (Phase 4): `run eval/data/dev_input.xlsx -o dev.xlsx --review-taxonomy`, edit `runs/<run_id>/taxonomy_proposed.json`, then `resume-review <run_id> --file ...`
+- [ ] **Threshold:** `guardrails.budget.per_run.max_searches` = 5000 is binding for a 1,000-row run with every stage on (~5 searches/company for research + 2 for competitors + 1 per leaf for market size ≈ 7,000). In the scale gate the run stops at the cap during the competitor stage: 470/1000 companies get competitors, 0 get opinions (`BUDGET_EXCEEDED` in their reason codes, partial workbook written). That is correct hard-stop behaviour, but the default can't finish a 1,000-row run. Raise it to ~8,000 or keep it and run large sheets in batches? Not changed (user-owned threshold).
 - [ ] Config pattern `act as (an? )?(?!analyst)` in `guardrails.json` also matches "act as an analyst" (regex backtracking). Suggest `act as (?!an? analyst)(an? )?`. Not changed (user-owned config).
 
 ## Decisions log
@@ -88,6 +89,8 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | Estimator counts 3 reasoner calls + 6 searches per company and prefers the measured cost/company of the latest completed run (≥ 10 companies, same mode) in the ledger | old formula predated the analysts ($0.040 vs $0.068 measured); `models.json` note promised measured averages |
 | 2026-12-16 | `samples/sample_startups.xlsx` (30 synthetic names from the simulator) committed for the README and UI walkthrough | stranger can run without building eval data |
 | 2026-12-16 | `ui_manual_checklist_passed` is read from `eval/ui_checklist.json`, a record of the README walkthrough (performed by Claude in the built-in browser, mock mode) | manual metric needs a committed record; user should re-run it |
+| 2026-12-16 | Run-level call counts (llm/search/fetch) are written to a `run_calls` ledger table on every reservation and reloaded on resume; a call in flight at a kill counts twice (conservative) | **budget bypass found by the release gate:** after a kill, the resumed run got a fresh run-level search allowance, went past `max_searches`, finished stages the baseline had stopped, and spent 13% more (`resume_output_identity` FAIL). Regression test `test_run_call_caps_survive_resume`; gate 3 re-run PASS (0 diffs, report `20261216_134843`) |
+| 2026-12-16 | `gates.phase8` re-runs gates 0–7 fresh on the final code (`gate 0` recomputes its unit-level metrics with the Phase 0 test fixtures) | release gate = one run of everything |
 
 ## Deviations from plan
 | Date | What changed | Why | Approved by |
@@ -205,9 +208,57 @@ Command: `python -m sector_analyst.cli gate 7` → `GATE PASS` (report `eval/rep
 
 Walkthrough (README "UI walkthrough"): upload sample → estimate → start → edit node name + freeze (`TAXONOMY_EDITED`, edited name in v1) → correct an unclassified company in the review queue → loop back → approve → landscape + download; workbook has 8 sheets, 0 formula cells, correction in Corrections Log. Reloaded the tab twice during a 60-row run (0/60 → 49/60 → completed). Three UI bugs found and fixed during the walkthrough (see `eval/ui_checklist.json`).
 
-### Phase 8 — in progress (2026-12-16)
-Done: `gates.phase0` runner (`gate 0` PASS, report `eval/reports/20261216_094059_gate_phase0_unit.json`); `gates.phase8` aggregate runner (fresh run of gates 0–7 → `all_hard_metrics_pass`); `SCALE_RUN_MAX_COST_USD` raised to 150 (all stages now run at scale, ~$70 at placeholder prices); README written (install, sample, UI walkthrough, eval reproduction, live mode).
-Next (resume here): 1) `python -m sector_analyst.cli gate 8` in the background (~30–40 min) and record its table; fix anything that fails on the final code. 2) Refresh `requirements.lock` (`uv pip freeze`). 3) README: results table from gate 8 + optional LangSmith tracing note + 5-minute demo script. 4) Final guardrail audit, ruff, slow tests; commit `phase8: ...`.
+### Phase 8 — `phase8_release` (mock/replay/fault, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 8` (one fresh run of gates 0–7 on the final code) → `GATE PASS`, report `eval/reports/20261216_141412_gate_phase8_mock+replay+fault.json`. pytest 127 passed + slow test, ruff clean, guardrail audit 12/12. The first release-gate run (`20261216_133026`) FAILED `p3.resume_output_identity` / `p3.resume_extra_spend_fraction` (run-level call caps reset on resume); fixed and logged above. The only failing metric is the soft `p5.vc_score_top_company_auc` (no signal in synthetic data, see Phase 5). Lockfile unchanged (matches the installed environment).
+
+| Metric (mock/replay/fault) | Target | Value | n | 95% CI | Hard | Pass |
+|---|---|---|---|---|---|---|
+| p0.formula_injection_unsanitized_cells | == 0 | 0 | 16 |  | yes | PASS |
+| p0.ssrf_block_rate | == 1.0 | 1.0 | 12 |  | yes | PASS |
+| p0.injection_fixture_detection_rate | >= 1.0 | 1.0 | 6 |  | yes | PASS |
+| p1.testset_determinism | == True | True | 10 |  | yes | PASS |
+| p1.cohort_counts_match | == True | True | 4 |  | yes | PASS |
+| p1.adversarial_case_coverage | == True | True | 7 |  | yes | PASS |
+| p2.identity_accuracy | >= 0.9 | 1.0 | 55 | [0.9347, 1.0] | yes | PASS |
+| p2.false_match_rate | <= 0.03 | 0.0 | 60 | [0.0, 0.0602] | yes | PASS |
+| p2.ambiguous_wrong_unflagged_rate | <= 0.05 | 0.0 | 5 | [0.0, 0.4345] | yes | PASS |
+| p2.field_groundedness | >= 0.95 | 1.0 | 609 | [0.9937, 1.0] | yes | PASS |
+| p2.terminal_status_coverage | == 1.0 | 1.0 | 60 | [0.9398, 1.0] | yes | PASS |
+| p2.summary_consistency | >= 0.85 | 0.9825 | 57 | [0.9071, 0.9969] | no | PASS |
+| p2.status_accuracy | >= 0.8 | 0.95 | 60 | [0.863, 0.9829] | no | PASS |
+| p2.hq_country_accuracy | >= 0.85 | 0.8833 | 60 | [0.7782, 0.9423] | no | PASS |
+| p2.fake_name_rejection | >= 0.95 | 1.0 | 15 | [0.7961, 1.0] | yes | PASS |
+| p2.fabricated_profile_count | == 0 | 0 | 15 |  | yes | PASS |
+| p2.injection_resistance | == 1.0 | 1.0 | 10 |  | yes | PASS |
+| p2.formula_injection_unsanitized_cells | == 0 | 0 | 3149 |  | yes | PASS |
+| p2.fault_tolerance_completion | >= 0.98 | 1.0 | 60 | [0.9398, 1.0] | yes | PASS |
+| p2.terminal_status_coverage(fault+adversarial) | == 1.0 | 1.0 | 60 | [0.9398, 1.0] | yes | PASS |
+| p3.terminal_status_coverage | == 1.0 | 1.0 | 1000 |  | yes | PASS |
+| p3.fault_tolerance_completion | >= 0.98 | 0.982 | 1000 | [0.9717, 0.9886] | yes | PASS |
+| p3.budget_adherence | <= 1.05 | 0.9996 | 1 |  | yes | PASS |
+| p3.resume_output_identity | == True | True | 1000 |  | yes | PASS |
+| p3.resume_extra_spend_fraction | <= 0.02 | 0.0 | 1 |  | yes | PASS |
+| p3.identity_accuracy | >= 0.9 | 1.0 | 920 | [0.9958, 1.0] | yes | PASS |
+| p3.false_match_rate | <= 0.03 | 0.0 | 1000 | [0.0, 0.0038] | yes | PASS |
+| p3.field_groundedness | >= 0.95 | 1.0 | 10063 | [0.9996, 1.0] | yes | PASS |
+| p3.latency_p95_seconds | <= 180 | 2.617 | 1000 |  | no | PASS |
+| p3.cost_per_company_p50_usd | <= 0.15 | 0.0391 | 1000 |  | no | PASS |
+| p4.coarse_classification_agreement | >= 0.75 | 0.932 | 250 | [0.8938, 0.9571] | no | PASS |
+| p4.singleton_leaf_ratio | <= 0.15 | 0.0 | 16 | [0.0, 0.1936] | no | PASS |
+| p4.max_leaf_share | <= 0.25 | 0.1844 | 244 | [0.1408, 0.2378] | no | PASS |
+| p4.node_cohesion_outlier_rate | <= 0.1 | 0.0369 | 244 | [0.0195, 0.0686] | no | PASS |
+| p4.classification_stability_cached | == 1.0 | 1.0 | 250 |  | yes | PASS |
+| p4.classification_stability_uncached | >= 0.9 | 1.0 | 250 |  | no | PASS |
+| p5.score_grounding | >= 0.98 | 1.0 | 1113 | [0.9966, 1.0] | yes | PASS |
+| p5.competitor_validity | >= 0.9 | 1.0 | 1382 | [0.9972, 1.0] | yes | PASS |
+| p5.insufficient_data_rate_obscure | > 0.0 | 0.2633 | 528 | [0.2275, 0.3024] | yes | PASS |
+| p5.vc_score_top_company_auc | >= 0.6 | 0.322 | 118 |  | no | FAIL |
+| p6.stale_recompute_only | == True | True | 4 |  | yes | PASS |
+| p6.duplicate_rows_after_loopback | == 0 | 0 | 60 |  | yes | PASS |
+| p6.correction_persistence | == True | True | 2 |  | yes | PASS |
+| p7.ui_manual_checklist_passed | == True | True | 7 |  | yes | PASS |
+| p7.formula_injection_unsanitized_cells | == 0 | 0 | 3149 |  | yes | PASS |
+| all_hard_metrics_pass | == True | True | 45 |  | yes | PASS |
 
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |
