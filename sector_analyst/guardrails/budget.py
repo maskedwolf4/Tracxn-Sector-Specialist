@@ -37,6 +37,7 @@ class Budget:
         clock: Any = time.monotonic,
         spent_cost: float = 0.0,
         spent_by_company: dict[str, float] | None = None,
+        calls_by_company: dict[str, dict[str, int]] | None = None,
     ):
         b = load_settings().guardrails.budget
         self.run_limits = b.per_run.model_copy()
@@ -50,11 +51,22 @@ class Budget:
         for cid, c in (spent_by_company or {}).items():
             if cid:
                 self.companies[cid] = _Counter(cost=c, started=clock())
+        for cid, calls in (calls_by_company or {}).items():  # resume: per-company caps continue where they were
+            self.companies[cid].calls.update(calls)
         self.stopped = False
 
-    def start_company(self, company_id: str) -> None:
+    def start_company(self, company_id: str, reset: bool = False) -> None:
+        """Restart the company's wall clock; reset=True also zeroes its counters (a company restarting from scratch
+        on resume must take the same path as in a cold run)."""
         with self._lock:
-            self.companies[company_id].started = self.clock()
+            if reset:
+                self.companies[company_id] = _Counter(started=self.clock())
+            else:
+                self.companies[company_id].started = self.clock()
+
+    def calls_of(self, company_id: str) -> dict[str, int]:
+        with self._lock:
+            return dict(self.companies[company_id].calls)
 
     def _check(self, scope: str, ctr: _Counter, limits: Any, kind: str, est: float, cid: str | None) -> None:
         if ctr.cost + est > limits.max_cost_usd + 1e-12:

@@ -193,8 +193,14 @@ def _best(card: str, rows: list[dict[str, str]]) -> tuple[dict[str, str] | None,
 
 @agent("classifier")
 def _classifier(payload: dict[str, Any], sources: list[dict[str, str]], model: str) -> dict[str, Any]:
-    card = next(iter(_cards(sources).values()), "")
+    cards = _cards(sources)
+    card = next(iter(cards.values()), "")
     m = market_of(card)
+    allowed = {r["id"] for r in payload.get("leaves", [])}
+    for h in payload.get("corrections", []):  # follow a past human decision for a near-identical product
+        ex = cards.get(h.get("example", "").removeprefix("card://"), "")
+        if ex and h.get("leaf_id") in allowed and fuzz.token_set_ratio(product(ex), product(card)) >= 85:
+            return {"leaf_id": h["leaf_id"], "confidence": 0.9, "rationale": "Matches a human-corrected company"}
     if "branches" in payload:
         rows = payload["branches"]
         hit = [r for r in rows if m and (m == r["id"] or m.startswith(r["id"] + ".") or r["id"].startswith(m))]

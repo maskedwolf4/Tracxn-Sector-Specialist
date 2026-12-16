@@ -51,5 +51,12 @@
   },
   "opinion": {
     "max_claims_per_list": 3
+  },
+  "reviewer": {
+    "judge_sample_size": 10
+  },
+  "corrections": {
+    "hint_min_similarity": 0.8,
+    "max_hints_per_company": 3
   }
 }

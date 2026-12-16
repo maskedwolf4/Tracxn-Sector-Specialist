@@ -39,6 +39,22 @@ def _h(*parts: Any) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
+def with_corrections(ctx: Any, tax: FrozenTaxonomy) -> FrozenTaxonomy:
+    """Apply human node corrections (rename / merge); a change freezes a new version (idempotent on resume)."""
+    if ctx.corrections is None:
+        return tax
+    nodes, applied = ctx.corrections.apply_nodes([n.model_dump() for n in tax.nodes])
+    if not applied:
+        return tax
+    if problems := validate_tree(ctx, nodes):
+        ctx.event("CORRECTION_REJECTED", "; ".join(problems[:5]), stage="taxonomy", level="warning")
+        return tax
+    new = tax_store.freeze(ctx, nodes, "correction", tax.degraded)
+    if new.version != tax.version:
+        ctx.event("CORRECTION_APPLIED", "; ".join(applied)[:2000], stage="taxonomy")
+    return new
+
+
 def make_nodes(ctx: Any) -> dict[str, Any]:
     def industry_node(state: GraphState) -> dict[str, Any]:
         cards = collect_cards(ctx)
@@ -75,7 +91,7 @@ def make_nodes(ctx: Any) -> dict[str, Any]:
         cur = tax_store.latest(ctx)
         if cur is not None and not ctx.extras.get("review_taxonomy"):
             if ctx.ledger.get_output(ctx.run_id, RUN_KEY, "taxonomy_origin", origin) is not None:
-                return {"taxonomy": cur.model_dump(mode="json")}  # resume: keep the frozen (maybe refined) line
+                return {"taxonomy": with_corrections(ctx, cur).model_dump(mode="json")}  # resume: keep the frozen line
         if ctx.extras.get("review_taxonomy"):
             decision = interrupt({"kind": "taxonomy_review", "run_id": ctx.run_id, "proposed": prop})
             edited = (decision or {}).get("nodes") if isinstance(decision, dict) else None
@@ -88,7 +104,7 @@ def make_nodes(ctx: Any) -> dict[str, Any]:
                     ctx.event("TAXONOMY_EDITED", "human edit accepted", stage="taxonomy")
         tax = tax_store.freeze(ctx, nodes, prop.get("source", "proposed"), bool(prop.get("degraded")))
         ctx.ledger.put_output(ctx.run_id, RUN_KEY, "taxonomy_origin", origin, {"version": tax.version})
-        return {"taxonomy": tax.model_dump(mode="json")}
+        return {"taxonomy": with_corrections(ctx, tax).model_dump(mode="json")}
 
     def classifier_node(state: GraphState) -> dict[str, Any]:
         if not state.get("taxonomy"):

@@ -527,3 +527,131 @@ def phase5(data_dir: Path = DATA_DIR) -> dict[str, Any]:
         },
         "reports": [rep["report_path"]],
     }
+
+
+ANALYSIS_STAGES = ("business_model", "competitors", "opinion")
+
+
+def _stage_rows(ledger_path: str | Path, run_id: str, stage: str) -> dict[str, tuple[float, int, Any]]:
+    led = Ledger(ledger_path)
+    rows = led._x(  # noqa: SLF001 - eval reads raw timestamps to prove what was recomputed
+        "SELECT company_id, created_at, taxonomy_version, output_json FROM stage_outputs WHERE run_id=? AND stage=?",
+        (run_id, stage),
+    )
+    led.close()
+    return {r["company_id"]: (r["created_at"], r["taxonomy_version"], json.loads(r["output_json"])) for r in rows}
+
+
+def _product(card: str) -> str:
+    import re
+
+    m = re.search(r"Products: ([^|]+)", card)
+    return m.group(1).split(",")[0].strip().lower() if m else ""
+
+
+def phase6(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """dev set: run; add a taxonomy merge + a classification override; resume (loop-back); then a fresh run."""
+    import time
+
+    from sector_analyst.config import ROOT
+    from sector_analyst.graph.build import run_pipeline
+
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    d = ROOT / "runs" / "eval" / f"{stamp}_phase6"
+    d.mkdir(parents=True, exist_ok=True)
+    led_path, inp = d / "ledger.db", data_dir / "dev_input.xlsx"
+    rid = run_pipeline(inp, d / "a.xlsx", mode="mock", ledger_path=led_path, run_id="p6a", eval_mode=True)
+    led = Ledger(led_path)
+    cls = {c: v["output"] for c, v in led.outputs(rid, "classify").items()}
+    cards = {c: (v["output"] or {}).get("card", "") for c, v in led.outputs(rid, "profile").items()}
+    tax_before = led.get_output(rid, "__run__", "taxonomy")
+    led.close()
+    by_leaf: dict[str, list[str]] = {}
+    for c, r in sorted(cls.items()):
+        by_leaf.setdefault(r["leaf_id"], []).append(c)
+    leaves = sorted(lf for lf in by_leaf if lf != "unclassified")
+    # override target pair: two companies with the same product in the same leaf (C corrected, Y should follow)
+    pair = next(
+        (
+            (a, b)
+            for lf in leaves
+            for i, a in enumerate(by_leaf[lf])
+            for b in by_leaf[lf][i + 1 :]
+            if _product(cards.get(a, "")) and _product(cards.get(a, "")) == _product(cards.get(b, ""))
+        ),
+        None,
+    )
+    if pair is None:
+        raise RuntimeError("no same-product pair in dev set for the correction test")
+    c_id, y_id = pair
+    target = next(lf for lf in leaves if lf.split(".")[:2] != cls[c_id]["leaf_id"].split(".")[:2])
+    merge = next(lf for lf in leaves if len(by_leaf[lf]) >= 2 and lf not in (cls[c_id]["leaf_id"], target))
+    corr = [
+        {"node_id": merge, "field": "merge_into", "old": merge, "new": target, "note": "gate: forced taxonomy change"},
+        {"company_id": c_id, "field": "leaf_id", "old": cls[c_id]["leaf_id"], "new": target, "note": "gate"},
+    ]
+    from sector_analyst.config import load_settings as _ls
+    from sector_analyst.store.corrections import Corrections
+
+    Corrections(led_path.with_name("corrections.json"), _ls()).add(corr)
+    before = {s: _stage_rows(led_path, rid, s) for s in ("classify", *ANALYSIS_STAGES)}
+    run_pipeline(inp, d / "a.xlsx", mode="mock", ledger_path=led_path, resume=rid, eval_mode=True)
+    after = {s: _stage_rows(led_path, rid, s) for s in ("classify", *ANALYSIS_STAGES)}
+    changed_cls = {
+        c
+        for c, (ts, ver, out) in after["classify"].items()
+        if c not in before["classify"] or ts != before["classify"][c][0]
+    }
+    stale_expected = {
+        c
+        for c in changed_cls
+        if after["classify"][c][1] > before["classify"].get(c, (0, 0, None))[1]
+        or after["classify"][c][2]["leaf_id"] != before["classify"].get(c, (0, 0, {"leaf_id": None}))[2]["leaf_id"]
+    }
+    recomputed = {
+        s: {c for c, (ts, _v, _o) in after[s].items() if c not in before[s] or ts != before[s][c][0]}
+        for s in ANALYSIS_STAGES
+    }
+    older_only = all(
+        before[s][c][1] < after["classify"][c][1] for s in ANALYSIS_STAGES for c in recomputed[s] if c in before[s]
+    )
+    stale_ok = all(recomputed[s] == stale_expected for s in ANALYSIS_STAGES) and older_only and bool(stale_expected)
+    led = Ledger(led_path)
+    comps = led.companies(rid)
+    tax_after = led.get_output(rid, "__run__", "taxonomy")
+    led.close()
+    wb_rows = excel_io.read_workbook_values(d / "a.xlsx")["Companies"][1:]
+    dupes = (len(comps) - len({c["company_id"] for c in comps})) + (len(wb_rows) - len({r[2] for r in wb_rows}))
+    # persistence: a fresh run in the same place picks the corrections up
+    rid_b = run_pipeline(inp, d / "b.xlsx", mode="mock", ledger_path=led_path, run_id="p6b", eval_mode=True)
+    led = Ledger(led_path)
+    cls_b = {c: v["output"] for c, v in led.outputs(rid_b, "classify").items()}
+    tax_b = led.get_output(rid_b, "__run__", "taxonomy")
+    led.close()
+    persisted = (
+        cls_b[c_id]["leaf_id"] == target
+        and cls_b[c_id]["pass_used"] == "correction"
+        and cls_b.get(y_id, {}).get("leaf_id") == target
+        and merge not in json.dumps(tax_b)
+    )
+    metrics = {
+        "stale_recompute_only": _metric("stale_recompute_only", stale_ok, len(stale_expected), "mock"),
+        "duplicate_rows_after_loopback": _metric("duplicate_rows_after_loopback", dupes, len(comps), "mock"),
+        "correction_persistence": _metric("correction_persistence", persisted, 2, "mock"),
+    }
+    return {
+        "gate": "phase6_review",
+        "mode": "mock",
+        "metrics": metrics,
+        "checks": {
+            "corrections": corr,
+            "taxonomy_version_before_after": [tax_before["version"], tax_after["version"]],
+            "reclassified": len(changed_cls),
+            "stale_expected": len(stale_expected),
+            "recomputed": {s: len(v) for s, v in recomputed.items()},
+            "untouched_analyses": len(after["opinion"]) - len(recomputed["opinion"]),
+            "corrected_company": [c_id, cls_b[c_id]],
+            "nudged_company": [y_id, cls_b.get(y_id)],
+            "ledger": str(led_path),
+        },
+    }

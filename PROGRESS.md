@@ -13,7 +13,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 3 | Scale layer | done | pass (replay/fault/outage) | 2026-12-16 |
 | 4 | Industry, taxonomy, classification | done | pass (mock/replay) | 2026-12-16 |
 | 5 | Business model, competitors, opinion | done | pass (replay; 1 soft metric fails, see notes) | 2026-12-16 |
-| 6 | Review loop and feedback memory | not started | — | — |
+| 6 | Review loop and feedback memory | done | pass (mock) | 2026-12-16 |
 | 7 | Streamlit UI and full workbook | not started | — | — |
 | 8 | Release hardening | not started | — | — |
 
@@ -74,6 +74,13 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | Analyst outputs keyed by input hash incl. leaf + classification `taxonomy_version`; BM ∥ competitors run in one superstep (separate state keys), opinion joins both | stale-only recompute in Phase 6; no state-key conflicts |
 | 2026-12-16 | Simulated market-size search also matches product phrases (`sim_web.search`) | leaf names are product phrases; only market-size queries affected, Phase 2/3 untouched |
 | 2026-12-16 | New tuning knobs in `config/scoring.json`: `business_model`, `competitor`, `opinion` | no hardcoded values |
+| 2026-12-16 | Reviewer = deterministic checks (review reason codes, independent evidence re-check, self-listed competitors, stale analyses) + seeded sample of `scoring.reviewer.judge_sample_size` companies judged by the first `judge.candidates` model that differs from the reasoner (gpt-4o-mini vs gpt-4o) | plan: different-model judge; deterministic first |
+| 2026-12-16 | Graph after opinion: reviewer → (stale & loops < max_reviewer_loops → analysis_start) → human_review (interrupt only with `run --review`) → (corrections → apply_corrections → classifier → … → reviewer) → excel_writer | "daily review with the manager" loop; unattended runs pass straight through |
+| 2026-12-16 | `corrections.json` lives next to the ledger, shared by later runs; supports company `leaf_id` overrides and node `name/definition/inclusion_rule/merge_into`. Overrides are applied as-is (`pass_used=correction`); similar companies get few-shot hints that reference the example by card id (the card itself goes in as an `<untrusted_source>`) | hard rule 3: no web text in the payload |
+| 2026-12-16 | Competitor analysis is stale only when the company's own classification changes (peers joining/leaving a leaf do not trigger a refresh) | makes "only outputs with older taxonomy_version recompute" exact; recorded as a `shortcut:` comment |
+| 2026-12-16 | Per-company call counts are snapshotted in `company_done` and reloaded on resume; a company that restarts from scratch starts at zero | second resume-identity bug: after a kill, companies mapped in the dead process got a fresh fetch allowance for competitor pages → cassette misses. Slow `test_kill_and_resume_dev` caught it |
+| 2026-12-16 | Resuming with an empty decision sends `{"approve": true}` | LangGraph reads an empty dict as an (empty) interrupt-id map and resumes nothing |
+| 2026-12-16 | CLI: `run --review-taxonomy --review`, `resume-review RUN_ID [--file F]` (replaces `approve-taxonomy`) | one resume command for both pauses |
 
 ## Deviations from plan
 | Date | What changed | Why | Approved by |
@@ -170,6 +177,17 @@ Command: `python -m sector_analyst.cli gate 5` → `GATE PASS` (all hard metrics
 
 Checks: 250 opinions, 42 with `vc_score=None` (fewer than 4 grounded sub-scores), 0 claims without evidence. Why the AUC fails: in the synthetic world `top_company` is sampled at random among large active companies and is independent of every signal the analysts can observe, so there is nothing to rank (16 positives); not tuned. Re-measure on the real yc-oss data. Manual spot check of 20 opinions written to `eval/data/opinion_spotcheck.md` (pending user).
 
+### Phase 6 — `phase6_review` (mock, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 6` → `GATE PASS` (report `eval/reports/20261216_092814_gate_phase6_mock.json`). Dev set: full run → corrections added (merge one taxonomy node into another + override one company's leaf) → `--resume` (loop-back) → fresh run in the same place. pytest 123 passed + slow test.
+
+| Metric (mock) | Target | Value | n | Hard | Pass |
+|---|---|---|---|---|---|
+| stale_recompute_only | == true | true | 4 stale | yes | PASS |
+| duplicate_rows_after_loopback | == 0 | 0 | 60 | yes | PASS |
+| correction_persistence | == true | true | 2 | yes | PASS |
+
+Checks: taxonomy v2 → v3 after the merge; 4 companies reclassified (the corrected one, a same-product look-alike nudged by the hint with `pass_used=primary`, and the 2 in the merged node); exactly those 4 recomputed in each analysis stage, 56 untouched. The fresh run applied both corrections. Review Queue on the dev run: 11 items (IDENTITY_AMBIGUOUS 3, INJECTION_DETECTED 2, LOW_CLASSIFICATION_CONFIDENCE 2, LOW_EVIDENCE 2, UNGROUNDED_FIELD 2, one from the sampled judge). Workbook now has all 8 sheets.
+
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |
 |---|---|---|---|---|---|---|---|
@@ -177,6 +195,8 @@ Checks: 250 opinions, 42 with `vc_score=None` (fewer than 4 grounded sub-scores)
 | 2026-12-16 | scale (1000) | replay | 1000 | $33.46 (placeholder prices) | $0.0326 | p50 0.23 s / p95 2.68 s | 77 s wall, 8 concurrent |
 
 ## Known issues
+- The mock judge's grounding heuristic (numbers or ≥40 token overlap) produces occasional false "UNGROUNDED_FIELD" flags (e.g. paraphrased acquisition claims); they land in the review queue, never change outputs.
+- All Phase 2–5 gate numbers above were measured before the reduce/review stages joined every run; Phase 8 re-runs every gate on the final code.
 - `vc_score_top_company_auc` (soft) = 0.32 offline: no signal in the synthetic world (see Phase 5). Expect a meaningful value only on real data.
 - `fault_tolerance_completion` at scale is 0.982, just above 0.98: 18/1000 rows exhaust every fallback under the injected fault rates (mostly LLM retries + fallback model + repair all hit). Not tuned to pass; watch in Phase 8.
 - Forced-outage runs abort after `max_consecutive_failed_companies` (25) and mark the remainder `failed` + `PROVIDER_FAILURE` (terminal, by design).

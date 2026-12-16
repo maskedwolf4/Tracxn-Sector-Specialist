@@ -55,7 +55,7 @@ def process_company(ctx: Any, row: InputRow) -> dict[str, Any] | None:
             ctx.event("RESUME_SKIP", "", company_id=cid, stage="company", level="debug")
             return led.get_output(run_id, cid, "profile")
     t0 = time.monotonic()
-    ctx.budget.start_company(cid)
+    ctx.budget.start_company(cid, reset=True)
     led.set_company(run_id, cid, stage="resolve", attempts_inc=1)
     parts: list[AgentResult] = []
     reasons = list(row.reason_codes)
@@ -111,5 +111,5 @@ def process_company(ctx: Any, row: InputRow) -> dict[str, Any] | None:
         reasons.append("BUDGET_EXCEEDED")
     led.set_company(run_id, cid, status=status, stage="done", reason_codes=reasons)
     led.put_output(run_id, cid, "timing", ih, {"seconds": round(time.monotonic() - t0, 4)})
-    led.put_output(run_id, cid, "company_done", ih, {"status": status})
+    led.put_output(run_id, cid, "company_done", ih, {"status": status, "calls": ctx.budget.calls_of(cid)})
     return profile

@@ -152,9 +152,9 @@ def make_nodes(ctx: Any) -> dict[str, Any]:
     comp.prepare = comp_prepare  # type: ignore[attr-defined]
 
     def comp_key(snap: Snapshot, cid: str) -> Any:
-        lf = snap.leaf(cid)
-        peers = sorted(o for o in snap.ids() if o != cid and snap.leaf(o)[0] == lf[0])
-        return [snap.cards[cid], lf, peers]
+        # Own card + classification only: a company is stale when its classification is newer than its analysis.
+        # shortcut: peers joining/leaving the leaf do not refresh its competitor list until it is reclassified
+        return [snap.cards[cid], snap.leaf(cid)]
 
     # ---- opinion ----
     def opinion(snap: Snapshot, cid: str, _: Any) -> Any:

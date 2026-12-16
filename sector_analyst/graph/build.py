@@ -1,7 +1,9 @@
 """Runtime graph (ARCHITECTURE.md §4) and the run_pipeline entry point.
 
 ingest -> shard_dispatcher -(Send x shard_size)-> company -> shard_commit -> (loop | finalize_map)
-       -> [reduce steps registered by later phases] -> excel_writer
+       -> industry_definer -> taxonomy_proposer -> taxonomy_review -> classifier <-> taxonomy_qa
+       -> analysis_start -> (business_model ∥ competitors) -> opinion -> reviewer (<-> analysis_start)
+       -> human_review (-> apply_corrections -> classifier ...) -> excel_writer
 The RunContext (ledger, budget, providers) is closed over by node functions; it is never put in state.
 """
 
@@ -19,7 +21,7 @@ from langgraph.types import Command, Send
 
 from sector_analyst.agents import excel_writer
 from sector_analyst.config import ROOT, load_settings
-from sector_analyst.graph import reduce_analysis, reduce_taxonomy
+from sector_analyst.graph import reduce_analysis, reduce_taxonomy, review
 from sector_analyst.graph.company_subgraph import process_company
 from sector_analyst.graph.state import GraphState
 from sector_analyst.guardrails.budget import Budget
@@ -130,7 +132,8 @@ def build_graph(
     g.add_edge("shard_commit", "shard_dispatcher")
     g.add_node("analysis_start", lambda state: {})  # join point: taxonomy QA loop exits here
     reduce_taxonomy.add_to_graph(g, ctx, "finalize_map", "analysis_start")
-    reduce_analysis.add_to_graph(g, ctx, "analysis_start", "excel_writer")
+    reduce_analysis.add_to_graph(g, ctx, "analysis_start", "reviewer")
+    review.add_to_graph(g, ctx)
     g.add_edge("excel_writer", END)
     return g.compile(checkpointer=checkpointer)
 
@@ -173,7 +176,13 @@ def make_context(
     use_cache: bool = True,
 ) -> RunContext:
     spent = ledger.total_spend(run_id)["cost_usd"] if ledger.get_run(run_id) else 0.0
-    budget = Budget(max_cost_usd=max_cost, spent_cost=spent, spent_by_company=ledger.spend_by_company(run_id))
+    calls = {c: (v["output"] or {}).get("calls", {}) for c, v in ledger.outputs(run_id, "company_done").items()}
+    budget = Budget(
+        max_cost_usd=max_cost,
+        spent_cost=spent,
+        spent_by_company=ledger.spend_by_company(run_id),
+        calls_by_company=calls,
+    )
     ctx = RunContext(run_id=run_id, ledger=ledger, budget=budget, mode=mode, eval_mode=eval_mode, use_cache=use_cache)
     replay.wire(ctx, cassette=cassette, record=record, outage=outage)
     return ctx
@@ -202,12 +211,17 @@ def run_pipeline(
     checkpointer: Any = None,
     review_taxonomy: bool = False,
     taxonomy_decision: dict[str, Any] | None = None,
+    review_queue: bool = False,
+    review_decision: dict[str, Any] | None = None,
+    corrections_path: str | Path | None = None,
 ) -> str:
     """Run the full graph; returns the run_id. The workbook is always written (partial on abort).
 
     review_taxonomy: pause at taxonomy_review (LangGraph interrupt, SQLite checkpointer next to the ledger);
     the run ends with status `awaiting_taxonomy_review`. Resume it with resume=RUN_ID and
     taxonomy_decision={"nodes": [...]} (edited tree) or {} (approve as proposed).
+    review_queue: also pause at human_review (status `awaiting_review`); resume with
+    review_decision={"corrections": [...]} ({} to finish). Corrections persist in corrections.json next to the ledger.
     """
     if mode == "live":
         load_settings().pricing("live")  # refuses to start while pricing is null
@@ -231,8 +245,15 @@ def run_pipeline(
     )
     ctx.extras["quality_gate"] = quality_gate
     ctx.extras["review_taxonomy"] = review_taxonomy or taxonomy_decision is not None
+    ctx.extras["review_queue"] = review_queue or review_decision is not None
+    if review_queue:
+        ledger.set_run(rid, meta={"review_queue": True})  # a later resume (e.g. after taxonomy review) keeps it
+    if ledger.path != ":memory:":
+        from sector_analyst.store.corrections import Corrections
+
+        ctx.corrections = Corrections(corrections_path or Path(ledger.path).with_name("corrections.json"), ctx.settings)
     conn = None
-    if ctx.extras["review_taxonomy"] and checkpointer is None:
+    if (ctx.extras["review_taxonomy"] or ctx.extras["review_queue"]) and checkpointer is None:
         import sqlite3
 
         from langgraph.checkpoint.sqlite import SqliteSaver
@@ -252,14 +273,29 @@ def run_pipeline(
         "configurable": {"thread_id": rid},
     }
     try:
-        start: Any = Command(resume=taxonomy_decision) if taxonomy_decision is not None else {"run_id": rid}
+        decision = taxonomy_decision if taxonomy_decision is not None else review_decision
+        # an empty dict would be read by LangGraph as an (empty) interrupt-id -> value map and resume nothing
+        start: Any = Command(resume=decision or {"approve": True}) if decision is not None else {"run_id": rid}
         final = graph.invoke(start, config)
         if final.get("__interrupt__"):
-            proposed = final["__interrupt__"][0].value.get("proposed")
-            path = tax_store.run_dir(ctx) / "taxonomy_proposed.json"
+            req = final["__interrupt__"][0].value
+            kind = req.get("kind")
+            body = req.get("proposed") if kind == "taxonomy_review" else {"queue": req.get("queue", [])}
+            path = tax_store.run_dir(ctx) / (
+                "taxonomy_proposed.json" if kind == "taxonomy_review" else "review_queue.json"
+            )
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(proposed, indent=2))
-            ledger.set_run(rid, status="awaiting_taxonomy_review", meta={"proposed_taxonomy": str(path)})
+            path.write_text(json.dumps(body, indent=2))
+            status = "awaiting_taxonomy_review" if kind == "taxonomy_review" else "awaiting_review"
+            ledger.set_run(
+                rid,
+                status=status,
+                meta={
+                    "interrupt": kind,
+                    "interrupt_file": str(path),
+                    **({"proposed_taxonomy": str(path)} if kind == "taxonomy_review" else {}),
+                },
+            )
             return rid
         status = "aborted" if final.get("aborted") else "completed"
         ledger.set_run(

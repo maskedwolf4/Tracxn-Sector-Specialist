@@ -68,12 +68,17 @@ def _ask(
     leaves: list[TaxonomyNode],
     tier: str,
     extra: dict[str, Any],
+    examples: dict[str, str] | None = None,
 ) -> tuple[Any, float, list[str]]:
-    """One (or two, if two-stage) enum-constrained calls. Returns (choice | None, cost, reason_codes)."""
+    """One (or two, if two-stage) enum-constrained calls. Returns (choice | None, cost, reason_codes).
+
+    examples: cards of human-corrected similar companies (few-shot hints) — untrusted text, so passed as sources.
+    """
     from sector_analyst.tools import llm
 
     unc = ctx.settings.guardrails.classification["unclassified_leaf_id"]
     src = [CardDoc(url=f"card://{cid}", text=card)]
+    src += [CardDoc(url=f"card://{e}", text=t) for e, t in sorted((examples or {}).items())]
     cost, reasons = 0.0, []
     if len(leaves) > ctx.settings.guardrails.taxonomy["two_stage_classification_above_leaves"]:
         nodes = _all_nodes(tax)
@@ -142,13 +147,42 @@ def classify_all(
         )
         if todo is not None or same_input:
             final[cid] = prev
+    overrides = ctx.corrections.leaf_overrides() if ctx.corrections is not None else {}
+    for cid in ids:  # human corrections win and are never re-decided by the model
+        lf = overrides.get(cid)
+        if not lf or lf not in by_id:
+            continue
+        prev = ctx.ledger.get_output(ctx.run_id, cid, "classify") or {}
+        if prev.get("pass_used") == "correction" and prev.get("leaf_id") == lf:
+            final[cid] = prev
+            continue
+        d = ClassificationResult(
+            company_id=cid,
+            taxonomy_version=tax.version,
+            leaf_id=lf,
+            confidence=1.0,
+            rationale="Human correction",
+            pass_used="correction",
+        ).model_dump(mode="json") | {"reason_codes": []}
+        ih = input_hash(ctx, cards[cid], th, [{"override": lf}])
+        ctx.ledger.put_output(ctx.run_id, cid, "classify", ih, d, taxonomy_version=tax.version)
+        ctx.event("CORRECTION_APPLIED", f"leaf_id -> {lf}", company_id=cid, stage="classify")
+        final[cid] = d
     pending = [cid for cid in ids if cid not in final]
+
+    def hint_args(cid: str) -> tuple[dict[str, Any], dict[str, str]]:
+        """Correction hints reference example companies by card id; their cards go in as untrusted sources."""
+        hs = [h for h in hints.get(cid, []) if h["example_id"] in cards]
+        rows = [
+            {"example": f"card://{h['example_id']}", "leaf_id": h["leaf_id"], "similarity": h["similarity"]} for h in hs
+        ]
+        return ({"corrections": rows} if rows else {}), {h["example_id"]: cards[h["example_id"]] for h in hs}
 
     def primary(cid: str) -> tuple[Any, float, list[str], str | None]:
         try:
             ctx.budget.start_company(cid)  # per-company wall clock applies per stage
-            extra = {"corrections": hints[cid]} if hints.get(cid) else {}
-            choice, cost, reasons = _ask(ctx, cid, cards[cid], tax, leaves, "worker", extra)
+            extra, examples = hint_args(cid)
+            choice, cost, reasons = _ask(ctx, cid, cards[cid], tax, leaves, "worker", extra, examples)
             return choice, cost, reasons, None
         except BudgetExceeded:
             return None, 0.0, ["BUDGET_EXCEEDED"], "budget"
@@ -188,12 +222,17 @@ def classify_all(
             return choice
 
         def step_second() -> Any:
-            cands = [c for c in (getattr(choice, "leaf_id", None), getattr(choice, "alt_leaf_id", None), maj) if c]
-            cands = list(dict.fromkeys(c for c in cands if c in by_id and c != unc))[:3]
+            hinted = [h["leaf_id"] for h in hints.get(cid, [])]
+            cands = [
+                c for c in (getattr(choice, "leaf_id", None), getattr(choice, "alt_leaf_id", None), maj, *hinted) if c
+            ]
+            cands = list(dict.fromkeys(c for c in cands if c in by_id and c != unc))[:4]
             if not cands:
                 raise ProviderError("empty_result", "no candidates for second pass")
-            extra = {"second_pass": True, **({"corrections": hints[cid]} if hints.get(cid) else {})}
-            got, c2, r2 = _ask(ctx, cid, cards[cid], tax, [by_id[c] for c in cands] + [by_id[unc]], "reasoner", extra)
+            hx, examples = hint_args(cid)
+            extra = {"second_pass": True, **hx}
+            cand_nodes = [by_id[c] for c in cands] + [by_id[unc]]
+            got, c2, r2 = _ask(ctx, cid, cards[cid], tax, cand_nodes, "reasoner", extra, examples)
             state["reasons"] += r2
             if got is None or got.confidence < min_conf or got.leaf_id == unc:
                 raise ProviderError("empty_result", "second pass still low confidence")

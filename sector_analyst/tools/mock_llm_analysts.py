@@ -143,3 +143,22 @@ def _opinion(payload: dict[str, Any], sources: list[dict[str, str]], model: str)
     else:
         risk = _null()
     return {"bull_points": bull, "bear_points": bear, "risks": risks, "traction": traction, "risk_profile": risk}
+
+
+@agent("reviewer")
+def _reviewer(payload: dict[str, Any], sources: list[dict[str, str]], model: str) -> dict[str, Any]:
+    """Grounded when every cited source was provided and its text supports the claim (number or wording match)."""
+    from rapidfuzz import fuzz
+
+    claims = {s["url"].removeprefix("claim://"): s["text"] for s in sources if s["url"].startswith("claim://")}
+    texts = {s["url"]: s["text"] for s in sources if not s["url"].startswith("claim://")}
+    out = []
+    for it in payload.get("items", []):
+        claim = claims.get(it["item_id"], "")
+        cited = [texts[u] for u in it.get("evidence_urls", []) if u in texts]
+        nums = re.findall(r"\d+(?:\.\d+)?", claim)
+        ok = bool(cited) and any(
+            (nums and all(n in t for n in nums)) or fuzz.token_set_ratio(claim.lower(), t.lower()) >= 40 for t in cited
+        )
+        out.append({"item_id": it["item_id"], "grounded": ok, "reason": "" if ok else "cited text does not say this"})
+    return {"verdicts": out}

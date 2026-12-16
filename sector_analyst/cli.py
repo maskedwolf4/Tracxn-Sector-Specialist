@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 
 def _print(obj: object) -> None:
@@ -69,6 +70,7 @@ def cmd_run(a: argparse.Namespace) -> int:
         eval_mode=a.eval_mode,
         quality_gate=not a.no_quality_gate,
         review_taxonomy=a.review_taxonomy,
+        review_queue=a.review,
     )
     return _report_run(a, rid)
 
@@ -86,26 +88,34 @@ def _report_run(a: argparse.Namespace, rid: str) -> int:
         "spend": led.total_spend(rid),
         "workbook": a.output,
     }
+    meta = json.loads(run.get("meta_json") or "{}")
     if run.get("status") == "awaiting_taxonomy_review":
-        proposed = json.loads(run.get("meta_json") or "{}").get("proposed_taxonomy")
-        out["next"] = f"edit {proposed} if needed (keep it as {{'nodes': [...]}}), then: approve-taxonomy {rid}"
+        out["next"] = (
+            f"edit {meta.get('interrupt_file')} if needed (keep {{'nodes': [...]}}), then: resume-review {rid}"
+        )
+    elif run.get("status") == "awaiting_review":
+        out["next"] = (
+            f"read {meta.get('interrupt_file')}; to correct, write {{'corrections': [...]}} to a file and run "
+            f"resume-review {rid} --file FILE (no --file finishes the run)"
+        )
     _print(out)
     return 0
 
 
-def cmd_approve_taxonomy(a: argparse.Namespace) -> int:
-    """Resume a run paused at taxonomy_review, with the (optionally edited) proposed taxonomy."""
+def cmd_resume_review(a: argparse.Namespace) -> int:
+    """Resume a run paused for taxonomy review or for the review queue, with an optional decision file."""
     from sector_analyst.graph.build import DEFAULT_LEDGER, run_pipeline
     from sector_analyst.store.ledger import Ledger
 
     led = Ledger(a.ledger or DEFAULT_LEDGER)
     run = led.get_run(a.run_id)
     led.close()
-    if run is None or run["status"] != "awaiting_taxonomy_review":
-        _print(f"run {a.run_id} is not awaiting taxonomy review")
+    if run is None or run["status"] not in ("awaiting_taxonomy_review", "awaiting_review"):
+        _print(f"run {a.run_id} is not paused for review")
         return 2
     meta = json.loads(run.get("meta_json") or "{}")
-    decision = json.loads(open(a.file).read()) if a.file else {}
+    decision = json.loads(Path(a.file).read_text()) if a.file else {}
+    key = "taxonomy_decision" if run["status"] == "awaiting_taxonomy_review" else "review_decision"
     a.output = meta["out"]
     rid = run_pipeline(
         meta["input"],
@@ -115,7 +125,8 @@ def cmd_approve_taxonomy(a: argparse.Namespace) -> int:
         resume=a.run_id,
         cassette=a.cassette,
         max_cost=(json.loads(run.get("budget_json") or "{}") or {}).get("max_cost_usd"),
-        taxonomy_decision=decision,
+        review_queue=bool(meta.get("review_queue")),
+        **{key: decision},
     )
     return _report_run(a, rid)
 
@@ -214,13 +225,14 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--eval-mode", action="store_true", help="exclude YC directory domains from search (eval runs)")
     r.add_argument("--no-quality-gate", action="store_true", help="disable the run-level garbage-input gate")
     r.add_argument("--review-taxonomy", action="store_true", help="pause for human taxonomy review before classifying")
+    r.add_argument("--review", action="store_true", help="pause at the review queue for human corrections")
     r.set_defaults(fn=cmd_run)
-    t = sub.add_parser("approve-taxonomy", help="resume a run paused for taxonomy review")
+    t = sub.add_parser("resume-review", help="resume a run paused for taxonomy review or the review queue")
     t.add_argument("run_id")
-    t.add_argument("--file", default=None, help="edited taxonomy JSON ({'nodes': [...]}); omit to approve as proposed")
+    t.add_argument("--file", default=None, help="taxonomy {'nodes': [...]} or {'corrections': [...]}; omit to approve")
     t.add_argument("--ledger", default=None)
     t.add_argument("--cassette", default=None)
-    t.set_defaults(fn=cmd_approve_taxonomy)
+    t.set_defaults(fn=cmd_resume_review)
     e = sub.add_parser("estimate", help="dry-run cost/time estimate")
     e.add_argument("input")
     e.add_argument("--mode", choices=modes, default="live")

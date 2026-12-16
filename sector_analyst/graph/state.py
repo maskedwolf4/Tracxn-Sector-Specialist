@@ -31,6 +31,8 @@ class GraphState(TypedDict, total=False):
     opinions: Annotated[dict[str, Any], merge_dict]  # owner: opinion
     review_feedback: list[str]  # owner: reviewer
     review_loops: int  # owner: reviewer
+    review_back: bool  # owner: reviewer (stale loop-back requested)
+    corrections_pending: bool  # owner: human_review / apply_corrections (sequential)
     qa: dict[str, Any]  # owner: taxonomy_qa
     degraded_flags: Annotated[set[str], union_set]
     workbook: str | None  # owner: excel_writer

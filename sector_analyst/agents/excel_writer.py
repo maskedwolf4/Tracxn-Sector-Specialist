@@ -293,11 +293,38 @@ def competitors_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
     return cols, rows
 
 
+def review_queue_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
+    cols = ["company_id", "company", "status", "reason_code", "field", "detail"]
+    rq = ctx.ledger.get_output(ctx.run_id, tax_store.RUN_KEY, "review_queue") or {}
+    comps = {c["company_id"]: c for c in ctx.ledger.companies(ctx.run_id)}
+    rows = [
+        [
+            q["company_id"],
+            comps.get(q["company_id"], {}).get("raw_name"),
+            comps.get(q["company_id"], {}).get("status"),
+            q["reason_code"],
+            q["field"],
+            q["detail"],
+        ]
+        for q in rq.get("queue", [])
+    ]
+    rows += [["", "", "", "FEEDBACK", "", line] for line in rq.get("feedback", [])]
+    return cols, rows
+
+
+def corrections_log_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
+    cols = ["timestamp", "company_id", "node_id", "field", "old", "new", "note"]
+    entries = ctx.corrections.entries() if ctx.corrections is not None else []
+    return cols, [[e.get(c) for c in cols] for e in entries]
+
+
 SHEET_BUILDERS: dict[str, Any] = {
     "Taxonomy": taxonomy_sheet,
     "Landscape": landscape_sheet,
     "Business Models": business_models_sheet,
     "Competitors": competitors_sheet,
+    "Review Queue": review_queue_sheet,
+    "Corrections Log": corrections_log_sheet,
 }
 
 
