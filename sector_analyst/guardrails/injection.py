@@ -44,7 +44,8 @@ def clean_html(raw_html: str) -> tuple[str, str, list[str]]:
             style = el.get("style") or ""
             if el.has_attr("hidden") or el.get("aria-hidden") == "true" or _HIDDEN_STYLE.search(style):
                 el.decompose()
-    text = re.sub(r"\s+", " ", soup.get_text(" ")).strip()
+    lines = (re.sub(r"[ \t\r\f\v]+", " ", ln).strip() for ln in soup.get_text("\n").splitlines())
+    text = "\n".join(ln for ln in lines if ln)  # keep block boundaries so sentences do not run together
     return text, title, sorted(set(hits))
 
 

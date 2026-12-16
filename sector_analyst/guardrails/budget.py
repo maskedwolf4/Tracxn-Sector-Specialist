@@ -90,5 +90,18 @@ class Budget:
                 self.companies[company_id].cost += cost
                 self.companies[company_id].tokens += tokens
 
+    def remaining(self, company_id: str, kind: str) -> int:
+        """Calls of `kind` still allowed for this company (and the run)."""
+        lim_name = _KIND_LIMIT[kind]
+        with self._lock:
+            left = []
+            co = getattr(self.co_limits, lim_name, None)
+            if co is not None:
+                left.append(co - self.companies[company_id].calls[kind])
+            rl = getattr(self.run_limits, lim_name, None)
+            if rl is not None:
+                left.append(rl - self.run.calls[kind])
+            return max(0, min(left)) if left else 10**9
+
     def remaining_run_usd(self) -> float:
         return self.run_limits.max_cost_usd - self.run.cost

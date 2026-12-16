@@ -70,16 +70,20 @@ def test_check_and_wilson():
 
 
 def test_lexical_judge():
-    assert judges.summary_consistent("Payment processing API for online merchants and stores",
-                                     "Payment processing API for online merchants. Long text")
+    assert judges.summary_consistent(
+        "Payment processing API for online merchants and stores",
+        "Payment processing API for online merchants. Long text",
+    )
     assert not judges.summary_consistent("A dating app", "Payment processing API for online merchants")
 
 
 def test_eval_mode_search_drops_yc_domains(make_ctx):
-    raw = [{"url": "https://www.ycombinator.com/companies/x", "title": "X | Y Combinator", "snippet": "s"},
-           {"url": "https://yc-oss.github.io/api/x.json", "title": "x", "snippet": "s"},
-           {"url": "https://github.com/yc-oss/api", "title": "x", "snippet": "s"},
-           {"url": "https://x.com/", "title": "X", "snippet": "X builds things"}]
+    raw = [
+        {"url": "https://www.ycombinator.com/companies/x", "title": "X | Y Combinator", "snippet": "s"},
+        {"url": "https://yc-oss.github.io/api/x.json", "title": "x", "snippet": "s"},
+        {"url": "https://github.com/yc-oss/api", "title": "x", "snippet": "s"},
+        {"url": "https://x.com/", "title": "X", "snippet": "X builds things"},
+    ]
     ctx = make_ctx(eval_mode=True, search={"tavily": lambda q, n: raw})
     r = search.search(ctx, "x startup", "c1")
     assert [x["url"] for x in r.results] == ["https://x.com/"]

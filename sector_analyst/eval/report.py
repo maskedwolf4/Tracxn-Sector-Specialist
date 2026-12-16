@@ -28,7 +28,8 @@ def metric_table(metrics: dict[str, Any], mode: str) -> str:
 def write_report(result: dict[str, Any], name: str | None = None) -> Path:
     REPORTS.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S")
-    base = REPORTS / f"{stamp}_{name or result.get('set', 'run')}_{result.get('mode', '')}"
+    mode = str(result.get("mode", "")).replace("/", "+")
+    base = REPORTS / f"{stamp}_{name or result.get('set', 'run')}_{mode}"
     base.with_suffix(".json").write_text(json.dumps(result, indent=1, default=str))
     md = [
         f"# Eval report: {result.get('set')} ({result.get('mode')})",

@@ -21,6 +21,7 @@ from sector_analyst.resilience.fallback import run_chain
 from sector_analyst.resilience.retry import ProviderError
 from sector_analyst.tools import cache
 
+BREAKER_ERRORS_FETCH = {"timeout", "http_429", "http_5xx"}  # one dead host must not open the shared breaker
 _extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)  # offline: bundled suffix list
 
 
@@ -28,6 +29,10 @@ def registered_domain(url_or_host: str) -> str:
     host = urlsplit(url_or_host).hostname if "://" in url_or_host else url_or_host
     ext = _extract(host or "")
     return ext.top_domain_under_public_suffix.lower() if ext.suffix else (host or "").lower()
+
+
+class FetchRefused(Exception):
+    """Definitive refusal (4xx, robots.txt, content type, size): no fallback may fetch this URL."""
 
 
 @dataclass
@@ -68,15 +73,24 @@ def _get_checked(ctx: Any, url: str) -> RawResponse:
         if resp.status >= 500:
             raise ProviderError("http_5xx", f"{resp.status} {current}")
         if resp.status >= 400:
-            raise ProviderError("empty_result", f"{resp.status} {current}")
+            raise FetchRefused(f"{resp.status} {current}")
         ctype = (resp.headers.get("content-type") or resp.headers.get("Content-Type") or "").split(";")[0].strip()
         if ctype and ctype.lower() not in cfg.allowed_content_types:
-            raise ProviderError("empty_result", f"content-type {ctype}")
+            raise FetchRefused(f"content-type {ctype}")
         if len(resp.body) > cfg.max_bytes:
-            raise ProviderError("empty_result", "page exceeds max_bytes")
+            raise FetchRefused("page exceeds max_bytes")
         resp.url = current
         return resp
     raise SSRFBlocked(f"too many redirects (> {cfg.max_redirects})")
+
+
+def domain_resolves(ctx: Any, host: str) -> bool:
+    """DNS check used by the resolver/validator (network stays inside tools/)."""
+    try:
+        check_url(f"https://{host}/", ctx.resolve)
+        return True
+    except SSRFBlocked:
+        return False
 
 
 def robots_allowed(ctx: Any, url: str) -> bool:
@@ -91,7 +105,7 @@ def robots_allowed(ctx: Any, url: str) -> bool:
         try:
             r = _get_checked(ctx, robots_url)
             lines = r.body.decode("utf-8", "replace").splitlines()
-        except (ProviderError, SSRFBlocked):
+        except (ProviderError, SSRFBlocked, FetchRefused):
             lines = []  # no robots.txt reachable: allowed (RFC 9309 treats unreachable 4xx as allow)
         cache.put(ctx, "fetch", key, lines)
     rp = RobotFileParser()
@@ -117,10 +131,11 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
             step="cache",
         )
 
+    ctx.budget.reserve(company_id, "fetch", 0.0)  # one page fetch, whatever chain step serves it
+
     def via_httpx() -> tuple[str, str]:
         if not robots_allowed(ctx, url):
-            raise ProviderError("empty_result", "disallowed by robots.txt")
-        ctx.budget.reserve(company_id, "fetch", 0.0)
+            raise FetchRefused("disallowed by robots.txt")
         r = _get_checked(ctx, url)
         return r.body.decode("utf-8", "replace"), "html"
 
@@ -129,7 +144,7 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
             raise ProviderError("connection_error", "no extract provider")
         _, search_prices = ctx.settings.pricing(ctx.mode)
         price = search_prices.get("tavily") or 0.0
-        ctx.budget.reserve(company_id, "fetch", price)
+        ctx.budget.reserve(company_id, "extract", price)
         text = ctx.extract(url)
         ctx.budget.charge(company_id, price)
         ctx.ledger.add_spend(ctx.run_id, company_id, "extract", price)
@@ -148,12 +163,16 @@ def fetch(ctx: Any, url: str, company_id: str | None = None, snippet: str | None
             "fetch",
             steps,
             breakers={"httpx": ctx.breaker("fetch:httpx"), "tavily_extract": ctx.breaker("tavily")},
+            breaker_errors=BREAKER_ERRORS_FETCH,
             sleep=ctx.sleep,
             rng=ctx.rng,
             on_event=lambda code, d: ctx.event(code, d, company_id=company_id, stage="fetch"),
         )
     except SSRFBlocked as e:  # a redirect pointed somewhere private: stop, no fallback
         ctx.event("SSRF_BLOCKED", f"{url}: {e}", company_id=company_id, stage="fetch", level="warning")
+        return FetchResult(None, False, blocked=str(e))
+    except FetchRefused as e:
+        ctx.event("FETCH_REFUSED", f"{url}: {e}", company_id=company_id, stage="fetch", level="debug")
         return FetchResult(None, False, blocked=str(e))
     if not res.ok:
         return FetchResult(None, False, True, res.reason_codes, step=res.step)

@@ -80,7 +80,6 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
             prov = ctx.search.get(name)
             if prov is None:
                 raise ProviderError("connection_error", f"{name} not configured")
-            ctx.budget.reserve(company_id, "search", price)
             if name in ctx.limiters:
                 ctx.limiters[name].acquire()
             raw = prov(query, max_results)
@@ -92,6 +91,9 @@ def search(ctx: Any, query: str, company_id: str | None = None, max_results: int
             return results
 
         return run
+
+    # one logical search: counted once against the cap however many retries/fallbacks serve it
+    ctx.budget.reserve(company_id, "search", max([p or 0.0 for p in prices.values()] or [0.0]))
 
     def stale() -> list[dict[str, Any]]:
         days = next(s for s in ctx.settings.fallbacks.chains["search"] if s["name"] == "stale_cache")["max_age_days"]

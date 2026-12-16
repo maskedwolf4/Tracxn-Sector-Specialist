@@ -40,6 +40,119 @@ def cmd_gate(a: argparse.Namespace) -> int:
     return 0 if not hard_fail else 1
 
 
+def _outage(v: str | None) -> set[str] | None:
+    return {x.strip() for x in v.split(",") if x.strip()} if v else None
+
+
+def cmd_run(a: argparse.Namespace) -> int:
+    from sector_analyst.graph.build import run_pipeline
+    from sector_analyst.store.ledger import Ledger
+
+    if a.mode == "live" and not a.yes:
+        est = _estimate(a.input, a.assume_pricing or False, a.mode)
+        from sector_analyst.config import load_settings
+
+        if est["estimated_cost_usd"] > load_settings().guardrails.budget.require_confirmation_above_estimated_usd:
+            _print(est)
+            _print("Estimated cost exceeds the confirmation threshold; re-run with --yes to proceed.")
+            return 3
+    rid = run_pipeline(
+        a.input,
+        a.output,
+        mode=a.mode,
+        ledger_path=a.ledger,
+        resume=a.resume,
+        run_id=a.run_id,
+        max_cost=a.max_cost,
+        cassette=a.cassette,
+        record=a.record,
+        outage=_outage(a.outage),
+    )
+    led = (
+        Ledger(a.ledger)
+        if a.ledger
+        else Ledger(__import__("sector_analyst.graph.build", fromlist=["x"]).DEFAULT_LEDGER)
+    )
+    _print(
+        {
+            "run_id": rid,
+            "status": (led.get_run(rid) or {}).get("status"),
+            "counts": led.status_counts(rid),
+            "spend": led.total_spend(rid),
+            "workbook": a.output,
+        }
+    )
+    return 0
+
+
+def _estimate(path: str, assume_pricing: bool, mode: str) -> dict:
+    from sector_analyst.config import load_settings
+    from sector_analyst.guardrails.input import read_input
+
+    s = load_settings()
+    rows = read_input(path)
+    n = sum(1 for r in rows if not r.status)
+    if s.pricing_ready():
+        tokens, search = s.pricing("live")
+        basis = "config/models.json"
+    elif assume_pricing or mode != "live":
+        tokens, search = s.pricing("mock")
+        basis = "config/mock_pricing.json (PLACEHOLDER prices)"
+    else:
+        return {
+            "rows": len(rows),
+            "to_process": n,
+            "error": "pricing is null in config/models.json; pass --assume-pricing for a placeholder estimate",
+        }
+    d = s.models.estimator_defaults
+    w, r = s.models.tiers["worker"].model, s.models.tiers["reasoner"].model
+    per = (
+        (d["profiler_input_tokens"] + d["resolver_input_tokens"] + d["classifier_input_tokens"]) * tokens[w]["input"]
+        + d["profiler_output_tokens"] * tokens[w]["output"]
+        + d["opinion_input_tokens"] * tokens[r]["input"]
+    ) / 1e6 + d["searches_per_company"] * (search["tavily"] or 0)
+    return {
+        "rows": len(rows),
+        "to_process": n,
+        "estimated_cost_usd": round(per * n, 4),
+        "estimated_cost_per_company_usd": round(per, 5),
+        "pricing_basis": basis,
+        "budget_per_run_usd": s.guardrails.budget.per_run.max_cost_usd,
+        "requires_confirmation": per * n > s.guardrails.budget.require_confirmation_above_estimated_usd,
+    }
+
+
+def cmd_estimate(a: argparse.Namespace) -> int:
+    _print(_estimate(a.input, a.assume_pricing, a.mode))
+    return 0
+
+
+def cmd_eval(a: argparse.Namespace) -> int:
+    from sector_analyst.eval import harness
+    from sector_analyst.eval.report import metric_table
+    from sector_analyst.graph.build import run_pipeline
+
+    cassette = a.cassette or (f"eval/data/cassettes/{a.set}.db" if a.mode in ("replay", "fault") or a.record else None)
+    if a.mode == "fault" and a.cassette is None and not __import__("os").path.exists(cassette or ""):
+        cassette = None  # fault on top of the mock simulator when no cassette was recorded
+    res = harness.run_eval(
+        a.set,
+        run_pipeline,
+        mode=a.mode,
+        run_kwargs={"cassette": cassette, "record": a.record, "max_cost": a.max_cost, "outage": _outage(a.outage)},
+    )
+    _print(metric_table(res["metrics"], a.mode))
+    _print({k: res[k] for k in ("rows", "seconds", "status_counts", "spend", "report_path")})
+    return 0
+
+
+def cmd_judge_pairs(a: argparse.Namespace) -> int:
+    from sector_analyst.eval.harness import write_judge_todo
+
+    _print(str(write_judge_todo(a.ledger, a.run_id, a.set)))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="sector_analyst")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -49,6 +162,39 @@ def main(argv: list[str] | None = None) -> int:
     g = sub.add_parser("gate", help="run a phase gate offline and print the metric table")
     g.add_argument("phase", type=int)
     g.set_defaults(fn=cmd_gate)
+    modes = ["live", "replay", "fault", "mock"]
+    r = sub.add_parser("run", help="run the pipeline on an input sheet")
+    r.add_argument("input")
+    r.add_argument("-o", "--output", required=True)
+    r.add_argument("--mode", choices=modes, default="mock")
+    r.add_argument("--max-cost", type=float, default=None, help="per-run cost cap (USD), overrides guardrails.json")
+    r.add_argument("--resume", default=None, metavar="RUN_ID")
+    r.add_argument("--run-id", default=None)
+    r.add_argument("--ledger", default=None)
+    r.add_argument("--cassette", default=None)
+    r.add_argument("--record", action="store_true", help="record provider responses to --cassette")
+    r.add_argument("--outage", default=None, help="comma list of providers forced down, e.g. tavily,openai")
+    r.add_argument("--assume-pricing", action="store_true")
+    r.add_argument("--yes", action="store_true", help="skip the cost confirmation for live runs")
+    r.set_defaults(fn=cmd_run)
+    e = sub.add_parser("estimate", help="dry-run cost/time estimate")
+    e.add_argument("input")
+    e.add_argument("--mode", choices=modes, default="live")
+    e.add_argument("--assume-pricing", action="store_true")
+    e.set_defaults(fn=cmd_estimate)
+    v = sub.add_parser("eval", help="run an eval set and score it")
+    v.add_argument("--set", required=True, choices=["smoke", "dev", "standard", "scale", "adversarial"])
+    v.add_argument("--mode", choices=modes, default="mock")
+    v.add_argument("--cassette", default=None)
+    v.add_argument("--record", action="store_true")
+    v.add_argument("--max-cost", type=float, default=None)
+    v.add_argument("--outage", default=None)
+    v.set_defaults(fn=cmd_eval)
+    j = sub.add_parser("judge-pairs", help="write summary/truth pairs for human judge calibration")
+    j.add_argument("--ledger", required=True)
+    j.add_argument("--run-id", required=True)
+    j.add_argument("--set", default="dev")
+    j.set_defaults(fn=cmd_judge_pairs)
     a = p.parse_args(argv)
     return a.fn(a)
 

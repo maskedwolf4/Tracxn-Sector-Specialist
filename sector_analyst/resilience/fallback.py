@@ -38,8 +38,10 @@ def run_chain(
     rng: random.Random | None = None,
     cfg: list[dict[str, Any]] | None = None,
     on_event: Callable[[str, str], None] | None = None,
+    breaker_errors: set[str] | None = None,
 ) -> ChainResult:
     spec = cfg if cfg is not None else load_settings().fallbacks.chains[chain]
+    health = breaker_errors or {"timeout", "http_429", "http_5xx", "connection_error"}  # provider-health errors
     res = ChainResult()
     for step in spec:
         name = step["name"]
@@ -61,14 +63,14 @@ def run_chain(
 
         def _on_retry(attempt: int, e: ProviderError, _n: str = name, _br: CircuitBreaker | None = br) -> None:
             res.errors.append((_n, e.error_class))
-            if _br is not None:
+            if _br is not None and e.error_class in health:
                 _br.record(False)
 
         try:
             value = retry_call(fn, policy, step.get("retry_on", []), sleep=sleep, rng=rng, on_retry=_on_retry)
         except ProviderError as e:
             res.errors.append((name, e.error_class))
-            if br is not None:
+            if br is not None and e.error_class in health:
                 br.record(False)
             if on_event:
                 on_event("step_failed", f"{chain}.{name}: {e.error_class}")

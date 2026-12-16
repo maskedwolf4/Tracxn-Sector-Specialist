@@ -432,6 +432,8 @@ def generate(n: int = 3000, seed: int = 42) -> tuple[dict[str, Any], ...]:
         team = rng.choice([2, 3, 4, 5, 6, 8, 10]) if rng.random() < 0.45 else rng.choice([15, 25, 40, 80, 150, 400])
         slug = slugify(name)
         domain = slug.replace("-", "") + rng.choice(TLDS)
+        if name in DICTIONARY_NAMES:  # the exact .com belongs to an older local business (see decoys())
+            domain = rng.choice(["get", "try", "use"]) + slug + rng.choice([".com", ".io"])
         founders = [f"{rng.choice(FIRST)} {rng.choice(LAST)}" for _ in range(rng.choice([1, 2, 2, 3]))]
         funding = rng.choice([0.5, 1.2, 2.0, 3.5, 5.0, 12.0, 25.0, 60.0, 150.0]) if rng.random() < 0.8 else None
         loc = f"{city}, {region + ', ' if region else ''}{country}"
@@ -500,7 +502,8 @@ def decoys(name: str, seed: int = 42) -> list[dict[str, Any]]:
     out = []
     for j in range(rng.choice([1, 2])):
         kind = rng.choice(kinds)
-        dom = f"{slugify(name)}{rng.choice(['-' + kind.split()[0], 'group', 'co', 'shop'])}.com".replace(" ", "")
+        suffix = "" if j == 0 else rng.choice(["-" + kind.split()[0], "group", "co", "shop"])
+        dom = f"{slugify(name)}{suffix}.com".replace(" ", "")
         out.append(
             {"name": name, "domain": dom, "kind": kind, "city": rng.choice(["Denver", "Leeds", "Perth"]), "rank": j}
         )

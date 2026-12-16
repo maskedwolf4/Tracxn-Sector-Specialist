@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "_note": "Algorithm tuning knobs (not guardrail thresholds). Read by agents; change with care and re-run the eval.",
+  "resolver": {
+    "weights": { "domain_similarity": 0.45, "title_match": 0.35, "content_mention": 0.12, "independent_presence": 0.08 },
+    "max_candidates": 5,
+    "llm_compare_top_k": 3,
+    "query_variants": ["\"{name}\" startup", "\"{name}\" official site", "{name} company", "\"{name}\" about"]
+  },
+  "researcher": {
+    "site_paths": ["/", "/about", "/pricing"],
+    "query_variants": ["\"{name}\" funding", "\"{name}\" customers", "\"{name}\" raises", "{name} {domain} news", "\"{name}\" startup news"],
+    "queries_per_attempt": 2,
+    "max_results": 6
+  }
+}

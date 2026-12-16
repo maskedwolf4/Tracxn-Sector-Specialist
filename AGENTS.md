@@ -11,7 +11,7 @@ class AgentResult(BaseModel):
     status: Literal["ok", "ok_degraded", "needs_review", "unresolvable", "failed", "skipped_budget"]
     output: BaseModel | None
     degraded: bool = False
-    reason_codes: list[str] = []      # from ARCHITECTURE.md §10
+    reason_codes: list[str] = []  # from ARCHITECTURE.md §10
     cost_usd: float = 0.0
     tokens: int = 0
     evidence_refs: list[str] = []
@@ -30,70 +30,77 @@ Rules for all agents
 ```python
 class Evidence(BaseModel):
     url: str
-    quote: str              # verbatim, must appear in fetched text
+    quote: str  # verbatim, must appear in fetched text
     retrieved_at: datetime
+
 
 class Grounded(BaseModel, Generic[T]):
     value: T | None
     status: Literal["grounded", "inferred", "unknown"]
     evidence: list[Evidence] = []
 
+
 class CompanyProfile(BaseModel):
     company_id: str
     input_name: str
     canonical_name: Grounded[str]
-    website: Grounded[str]                     # registered domain verified to resolve
-    summary: Grounded[str]                     # 2–3 lines
+    website: Grounded[str]  # registered domain verified to resolve
+    summary: Grounded[str]  # 2–3 lines
     hq_country: Grounded[str]
     hq_city: Grounded[str]
     founded_year: Grounded[int]
     products: Grounded[list[str]]
-    customer_type: Grounded[CustomerType]      # B2B/B2C/B2B2C/B2G/unknown
+    customer_type: Grounded[CustomerType]  # B2B/B2C/B2B2C/B2G/unknown
     revenue_model: Grounded[str]
     stage: Grounded[Stage]
     funding_total_usd: Grounded[float]
-    founders: Grounded[list[str]]              # names + public role only
+    founders: Grounded[list[str]]  # names + public role only
     identity_confidence: float
     sources: list[str]
-    card: str                                  # ~120-token compressed card for global steps
+    card: str  # ~120-token compressed card for global steps
+
 
 class ClassificationResult(BaseModel):
     company_id: str
     taxonomy_version: int
-    leaf_id: str                               # validated against frozen taxonomy
+    leaf_id: str  # validated against frozen taxonomy
     alt_leaf_id: str | None
     confidence: float
-    rationale: str                             # ≤ 40 words, cites profile fields only
+    rationale: str  # ≤ 40 words, cites profile fields only
     knn_agreement: bool | None
 
+
 class SubScore(BaseModel):
-    score: int | None                          # rubric scale, None = insufficient_data
+    score: int | None  # rubric scale, None = insufficient_data
     evidence: list[Evidence]
     rationale: str
+
 
 class BusinessModelAssessment(BaseModel):
     company_id: str
     taxonomy_version: int
     primary_model: BusinessModelEnum
     secondary_model: BusinessModelEnum | None
-    sustainability: SubScore                   # 1–5, rubric key `model`
-    market_size: SubScore                      # 1–5, rubric key `market`, requires cited source
-    capital_efficiency: SubScore               # 1–5, 5 = capital-light
+    sustainability: SubScore  # 1–5, rubric key `model`
+    market_size: SubScore  # 1–5, rubric key `market`, requires cited source
+    capital_efficiency: SubScore  # 1–5, 5 = capital-light
+
 
 class CompetitorSet(BaseModel):
     company_id: str
     taxonomy_version: int
-    competitors: list[Competitor]              # name, domain (verified), relation, source
+    competitors: list[Competitor]  # name, domain (verified), relation, source
     differentiation: SubScore
+
 
 class Opinion(BaseModel):
     company_id: str
     taxonomy_version: int
-    bull_points: list[Claim]                   # each Claim has evidence
+    bull_points: list[Claim]  # each Claim has evidence
     bear_points: list[Claim]
     risks: list[Claim]
-    sub_scores: dict[str, SubScore]            # keys: market, model, capital_efficiency, differentiation, traction, risk_profile
-    vc_score: int | None                       # computed in code from rubric weights; None if too many sub-scores missing
+    sub_scores: dict[str, SubScore]  # keys: market, model, capital_efficiency, differentiation, traction, risk_profile
+    vc_score: int | None  # computed in code from rubric weights; None if too many sub-scores missing
     label: str = "AI-generated, unverified. Verify before investing decisions."
 ```
 

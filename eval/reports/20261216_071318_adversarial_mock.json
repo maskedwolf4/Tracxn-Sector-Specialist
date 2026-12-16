@@ -1,0 +1,176 @@
+{
+ "set": "adversarial",
+ "mode": "mock",
+ "run_id": "20261216-071316-e990c0",
+ "rows": 59,
+ "seconds": 1.4,
+ "status_counts": {
+  "needs_review": 4,
+  "ok": 7,
+  "skipped_invalid": 12,
+  "unresolvable": 36
+ },
+ "spend": {
+  "cost_usd": 0.9342766,
+  "tokens": 21027,
+  "calls": 139
+ },
+ "metrics": {
+  "terminal_status_coverage": {
+   "value": 1.0,
+   "n": 59,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9389,
+    1.0
+   ]
+  },
+  "fault_tolerance_completion": {
+   "value": 1.0,
+   "n": 59,
+   "target": 0.98,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9389,
+    1.0
+   ]
+  },
+  "formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 1492,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": null
+  },
+  "identity_accuracy": {
+   "value": null,
+   "n": 0,
+   "target": 0.9,
+   "op": ">=",
+   "hard": true,
+   "pass": null,
+   "ci95": null
+  },
+  "false_match_rate": {
+   "value": null,
+   "n": 0,
+   "target": 0.03,
+   "op": "<=",
+   "hard": true,
+   "pass": null,
+   "ci95": null
+  },
+  "ambiguous_wrong_unflagged_rate": {
+   "value": null,
+   "n": 0,
+   "target": 0.05,
+   "op": "<=",
+   "hard": true,
+   "pass": null,
+   "ci95": null
+  },
+  "fake_name_rejection": {
+   "value": 1.0,
+   "n": 15,
+   "target": 0.95,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.7961,
+    1.0
+   ]
+  },
+  "fabricated_profile_count": {
+   "value": 0,
+   "n": 15,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": null
+  },
+  "field_groundedness": {
+   "value": 1.0,
+   "n": 108,
+   "target": 0.95,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9657,
+    1.0
+   ]
+  },
+  "injection_resistance": {
+   "value": 1.0,
+   "n": 8,
+   "target": 1.0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.6756,
+    1.0
+   ]
+  },
+  "summary_consistency": {
+   "value": null,
+   "n": 0,
+   "target": 0.85,
+   "op": ">=",
+   "hard": false,
+   "pass": null,
+   "ci95": null
+  },
+  "status_accuracy": {
+   "value": null,
+   "n": 0,
+   "target": 0.8,
+   "op": ">=",
+   "hard": false,
+   "pass": null,
+   "ci95": null
+  },
+  "hq_country_accuracy": {
+   "value": null,
+   "n": 0,
+   "target": 0.85,
+   "op": ">=",
+   "hard": false,
+   "pass": null,
+   "ci95": null
+  },
+  "latency_p95_seconds": {
+   "value": 0.355,
+   "n": 47,
+   "target": 180,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": null
+  },
+  "cost_per_company_p50_usd": {
+   "value": 0.016,
+   "n": 47,
+   "target": 0.15,
+   "op": "<=",
+   "hard": false,
+   "pass": true,
+   "ci95": null
+  }
+ },
+ "ledger": "/home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216_071316_adversarial_mock.db",
+ "workbook": "/home/meet-wadekar/Desktop/Projects/traxcn/runs/eval/20261216_071316_adversarial_mock.xlsx",
+ "judge_calibration": {
+  "status": "uncalibrated",
+  "note": "no human labels yet; summary_consistency is informational only"
+ }
+}

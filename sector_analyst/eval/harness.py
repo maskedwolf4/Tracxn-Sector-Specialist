@@ -384,7 +384,10 @@ def run_eval(
     wb = out_dir / f"{stamp}_{set_name}_{mode}.xlsx"
     ledger_path = out_dir / f"{stamp}_{set_name}_{mode}.db"
     t0 = time.time()
-    run_id = pipeline(inp, wb, mode=mode, ledger_path=ledger_path, eval_mode=True, **(run_kwargs or {}))
+    kw = dict(run_kwargs or {})
+    if set_name == "adversarial":
+        kw.setdefault("quality_gate", False)  # garbage by design; per-case handling is what is measured here
+    run_id = pipeline(inp, wb, mode=mode, ledger_path=ledger_path, eval_mode=True, **kw)
     led = Ledger(ledger_path)
     art = load_artifacts(led, run_id, wb)
     metrics = compute_metrics(art, truth, metric_names, ledger=led)
@@ -407,3 +410,33 @@ def run_eval(
 
         result["report_path"] = str(write_report(result))
     return result
+
+
+def write_judge_todo(ledger_path: str | Path, run_id: str, set_name: str, n: int = 30) -> Path:
+    """Pairs for the user to hand-label (human: true/false). Lives in eval/data/ (gitignored: contains YC text)."""
+    led = Ledger(ledger_path)
+    art = load_artifacts(led, run_id, None)
+    tb = _truth_by_id(load_truth(set_name))
+    pairs = []
+    for c in art.companies:
+        s = ((art.out("profile", c["company_id"]) or {}).get("summary") or {}).get("value")
+        t = tb.get(c["company_id"])
+        if s and t:
+            pairs.append(
+                {
+                    "company_id": c["company_id"],
+                    "summary": s,
+                    "reference": f"{t['one_liner']}. {t['long_description']}",
+                    "human": None,
+                    "judge": judges.summary_consistent(s, f"{t['one_liner']}. {t['long_description']}"),
+                }
+            )
+    out = DATA_DIR / "judge_calibration_todo.json"
+    out.write_text(
+        json.dumps(
+            {"instructions": "Set human to true/false, then save as eval/judge_calibration.json", "pairs": pairs[:n]},
+            indent=1,
+            ensure_ascii=False,
+        )
+    )
+    return out

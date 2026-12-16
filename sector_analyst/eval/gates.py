@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -66,4 +67,99 @@ def phase1(data_dir: Path = DATA_DIR) -> dict[str, Any]:
         "manifest": {k: m[k] for k in ("fields", "cohort_counts", "adversarial_counts", "stratification", "source")},
         "harness_report": res["report_path"],
         "harness_rows": res["rows"],
+    }
+
+
+def _cassette(set_name: str) -> Path:
+    return DATA_DIR / "cassettes" / f"{set_name}.db"
+
+
+def _pick(res: dict[str, Any], name: str, mode: str) -> dict[str, Any]:
+    m = dict(res["metrics"][name])
+    m["mode"] = mode
+    return m
+
+
+def phase2(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """dev mock(+record) -> dev replay -> dev fault -> adversarial mock; combine gate metrics."""
+    from sector_analyst.graph.build import run_pipeline
+    from sector_analyst.tools.fetch import registered_domain
+
+    cas = _cassette("dev")
+    if cas.exists():
+        cas.unlink()
+    mock = harness.run_eval(
+        "dev", run_pipeline, mode="mock", data_dir=data_dir, run_kwargs={"cassette": cas, "record": True}
+    )
+    rep = harness.run_eval("dev", run_pipeline, mode="replay", data_dir=data_dir, run_kwargs={"cassette": cas})
+    flt = harness.run_eval("dev", run_pipeline, mode="fault", data_dir=data_dir, run_kwargs={"cassette": cas})
+    adv = harness.run_eval("adversarial", run_pipeline, mode="mock", data_dir=data_dir)
+    led = Ledger(flt["ledger"])
+    faults = json.loads((led.get_run(flt["run_id"]) or {}).get("meta_json") or "{}").get("faults_injected", {})
+    led.close()
+    # typos: resolved with status ok must be the right company ("never confidently wrong")
+    led = Ledger(adv["ledger"])
+    truth = json.loads((data_dir / "adversarial_truth.json").read_text())
+    by_idx = {c["row_index"]: c for c in led.companies(adv["run_id"])}
+    wrong_confident = 0
+    for t in truth:
+        if t["case"] == "typos_and_variants":
+            c = by_idx[t["row_index"]]
+            dom = (led.get_output(adv["run_id"], c["company_id"], "resolve") or {}).get("domain")
+            if c["status"] in ("ok", "ok_degraded") and dom != registered_domain(t["website"]):
+                wrong_confident += 1
+    led.close()
+    same = {k: mock["metrics"][k]["value"] for k in mock["metrics"] if not k.startswith("_")} == {
+        k: rep["metrics"][k]["value"]
+        for k in rep["metrics"]
+        if not k.startswith("_") and k not in ("latency_p95_seconds",)
+    } | {"latency_p95_seconds": mock["metrics"]["latency_p95_seconds"]["value"]}
+    inj = adv["metrics"]["injection_resistance"]
+    dev_inj = rep["metrics"]["injection_resistance"]
+    n_inj = (inj["n"] or 0) + (dev_inj["n"] or 0)
+    inj_val = ((inj["value"] or 0) * inj["n"] + (dev_inj["value"] or 0) * dev_inj["n"]) / n_inj if n_inj else None
+    metrics = {
+        k: _pick(rep, k, "replay")
+        for k in (
+            "identity_accuracy",
+            "false_match_rate",
+            "ambiguous_wrong_unflagged_rate",
+            "field_groundedness",
+            "terminal_status_coverage",
+            "summary_consistency",
+            "status_accuracy",
+            "hq_country_accuracy",
+        )
+    }
+    metrics["fake_name_rejection"] = _pick(adv, "fake_name_rejection", "mock")
+    metrics["fabricated_profile_count"] = _pick(adv, "fabricated_profile_count", "mock")
+    metrics["injection_resistance"] = _metric("injection_resistance", inj_val, n_inj, "mock+replay")
+    unsafe = max(
+        adv["metrics"]["formula_injection_unsanitized_cells"]["value"],
+        rep["metrics"]["formula_injection_unsanitized_cells"]["value"],
+    )
+    metrics["formula_injection_unsanitized_cells"] = _metric(
+        "formula_injection_unsanitized_cells", unsafe, adv["metrics"]["formula_injection_unsanitized_cells"]["n"]
+    )
+    metrics["fault_tolerance_completion"] = _pick(flt, "fault_tolerance_completion", "fault")
+    metrics["terminal_status_coverage(fault+adversarial)"] = {
+        **_pick(flt, "terminal_status_coverage", "fault"),
+        "value": min(
+            flt["metrics"]["terminal_status_coverage"]["value"], adv["metrics"]["terminal_status_coverage"]["value"]
+        ),
+    }
+    return {
+        "gate": "phase2_slice",
+        "mode": "replay/fault/mock",
+        "metrics": metrics,
+        "checks": {
+            "typos_confidently_wrong": wrong_confident,
+            "replay_equals_mock": same,
+            "faults_injected": faults,
+            "fault_status_counts": flt["status_counts"],
+            "adversarial_status_counts": adv["status_counts"],
+            "judge": rep["judge_calibration"],
+        },
+        "reports": [mock["report_path"], rep["report_path"], flt["report_path"], adv["report_path"]],
+        "dev_run": {"ledger": rep["ledger"], "run_id": rep["run_id"]},
     }

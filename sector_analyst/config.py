@@ -165,6 +165,7 @@ class Settings(BaseModel):
     rubrics: RubricsCfg
     taxonomy_seed: dict[str, Any]
     mock_pricing: dict[str, Any]
+    scoring: dict[str, Any]
     metrics: dict[str, Any]
     testset_spec: dict[str, Any]
     config_hash: str
@@ -202,6 +203,7 @@ def load_settings() -> Settings:
         "rubrics": CONFIG_DIR / "rubrics.json",
         "taxonomy_seed": CONFIG_DIR / "taxonomy_seed.json",
         "mock_pricing": CONFIG_DIR / "mock_pricing.json",
+        "scoring": CONFIG_DIR / "scoring.json",
         "metrics": EVAL_DIR / "metrics.json",
         "testset_spec": EVAL_DIR / "yc_testset_spec.json",
     }

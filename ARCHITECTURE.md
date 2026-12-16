@@ -108,9 +108,9 @@ Two phases: **map** (per company, parallel, fault-isolated) and **reduce** (glob
 class GraphState(TypedDict):
     run_id: str
     input_rows: list[InputRow]
-    profiles: Annotated[dict[str, CompanyProfile], merge_dict]          # keyed by company_id
+    profiles: Annotated[dict[str, CompanyProfile], merge_dict]  # keyed by company_id
     industry_map: dict
-    taxonomy: FrozenTaxonomy | None                                      # versioned
+    taxonomy: FrozenTaxonomy | None  # versioned
     classifications: Annotated[dict[str, ClassificationResult], merge_dict]
     bm_results: Annotated[dict[str, BusinessModelAssessment], merge_dict]
     competitor_results: Annotated[dict[str, CompetitorSet], merge_dict]
