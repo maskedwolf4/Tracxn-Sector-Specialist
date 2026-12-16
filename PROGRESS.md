@@ -14,7 +14,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 4 | Industry, taxonomy, classification | done | pass (mock/replay) | 2026-12-16 |
 | 5 | Business model, competitors, opinion | done | pass (replay; 1 soft metric fails, see notes) | 2026-12-16 |
 | 6 | Review loop and feedback memory | done | pass (mock) | 2026-12-16 |
-| 7 | Streamlit UI and full workbook | not started | — | — |
+| 7 | Streamlit UI and full workbook | done | pass (mock + manual walkthrough) | 2026-12-16 |
 | 8 | Release hardening | not started | — | — |
 
 Status values: `not started`, `in progress`, `gate failed`, `done`.
@@ -27,6 +27,7 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 - [ ] Run `python -m sector_analyst.cli build-testset --source url` once to download the real yc-oss data (free, no key) and re-run the gates on it; all current numbers use the offline synthetic stand-in
 - [ ] Hand-label ~30 summary/truth pairs for judge calibration (Phase 1): `cli judge-pairs` (Phase 2) writes `eval/data/judge_calibration_todo.json`; set `human: true/false` and save as `eval/judge_calibration.json`. Until then `summary_consistency` is informational (uncalibrated)
 - [ ] Live gate runs (never run here): `eval --set dev --mode live` (Phase 2) and `eval --set standard --mode live` (Phase 3) once keys and pricing are set
+- [ ] Re-run the README UI walkthrough yourself and update `eval/ui_checklist.json` (`verified_by`, `date`)
 - [ ] Phase 5 manual spot check: read the 20 opinions in `eval/data/opinion_spotcheck.md`; any unsupported claim is a bug
 - [ ] Approve the frozen taxonomy on the dev set (Phase 4): `run eval/data/dev_input.xlsx -o dev.xlsx --review-taxonomy`, edit `runs/<run_id>/taxonomy_proposed.json`, then `approve-taxonomy <run_id> --file ...`
 - [ ] Config pattern `act as (an? )?(?!analyst)` in `guardrails.json` also matches "act as an analyst" (regex backtracking). Suggest `act as (?!an? analyst)(an? )?`. Not changed (user-owned config).
@@ -81,6 +82,12 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | Per-company call counts are snapshotted in `company_done` and reloaded on resume; a company that restarts from scratch starts at zero | second resume-identity bug: after a kill, companies mapped in the dead process got a fresh fetch allowance for competitor pages → cassette misses. Slow `test_kill_and_resume_dev` caught it |
 | 2026-12-16 | Resuming with an empty decision sends `{"approve": true}` | LangGraph reads an empty dict as an (empty) interrupt-id map and resumes nothing |
 | 2026-12-16 | CLI: `run --review-taxonomy --review`, `resume-review RUN_ID [--file F]` (replaces `approve-taxonomy`) | one resume command for both pauses |
+| 2026-12-16 | UI (`app.py`) never runs the graph: `worker.start_run` / `worker.resume_review` spawn CLI processes; the page polls the ledger every 2 s (`st.fragment(run_every=2)`); the run id lives in the `?run=` query param so a refresh re-attaches | plan: background worker, survive refresh |
+| 2026-12-16 | Taxonomy edits in the UI: text fields in a table + an advanced JSON editor for structure; review queue edits are `correct_leaf` picks from the frozen leaf enum | enum-constrained corrections |
+| 2026-12-16 | Resuming from the UI records `resume_pid` instead of flipping status | flipping to `running` raced the child's "is it paused?" check |
+| 2026-12-16 | Estimator counts 3 reasoner calls + 6 searches per company and prefers the measured cost/company of the latest completed run (≥ 10 companies, same mode) in the ledger | old formula predated the analysts ($0.040 vs $0.068 measured); `models.json` note promised measured averages |
+| 2026-12-16 | `samples/sample_startups.xlsx` (30 synthetic names from the simulator) committed for the README and UI walkthrough | stranger can run without building eval data |
+| 2026-12-16 | `ui_manual_checklist_passed` is read from `eval/ui_checklist.json`, a record of the README walkthrough (performed by Claude in the built-in browser, mock mode) | manual metric needs a committed record; user should re-run it |
 
 ## Deviations from plan
 | Date | What changed | Why | Approved by |
@@ -187,6 +194,16 @@ Command: `python -m sector_analyst.cli gate 6` → `GATE PASS` (report `eval/rep
 | correction_persistence | == true | true | 2 | yes | PASS |
 
 Checks: taxonomy v2 → v3 after the merge; 4 companies reclassified (the corrected one, a same-product look-alike nudged by the hint with `pass_used=primary`, and the 2 in the merged node); exactly those 4 recomputed in each analysis stage, 56 untouched. The fresh run applied both corrections. Review Queue on the dev run: 11 items (IDENTITY_AMBIGUOUS 3, INJECTION_DETECTED 2, LOW_CLASSIFICATION_CONFIDENCE 2, LOW_EVIDENCE 2, UNGROUNDED_FIELD 2, one from the sampled judge). Workbook now has all 8 sheets.
+
+### Phase 7 — `phase7_ui` (mock + manual, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 7` → `GATE PASS` (report `eval/reports/20261216_093703_gate_phase7_mock.json`). pytest 126 passed (3 Streamlit `AppTest` smoke tests).
+
+| Metric | Target | Value | n | Hard | Pass |
+|---|---|---|---|---|---|
+| ui_manual_checklist_passed | == true | true | 7 steps | yes | PASS (walkthrough by Claude in the built-in browser; please re-run) |
+| formula_injection_unsanitized_cells (8-sheet adversarial workbook) | == 0 | 0 | 3149 | yes | PASS |
+
+Walkthrough (README "UI walkthrough"): upload sample → estimate → start → edit node name + freeze (`TAXONOMY_EDITED`, edited name in v1) → correct an unclassified company in the review queue → loop back → approve → landscape + download; workbook has 8 sheets, 0 formula cells, correction in Corrections Log. Reloaded the tab twice during a 60-row run (0/60 → 49/60 → completed). Three UI bugs found and fixed during the walkthrough (see `eval/ui_checklist.json`).
 
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |

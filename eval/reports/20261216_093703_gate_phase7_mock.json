@@ -1,0 +1,44 @@
+{
+ "set": "gate_phase7",
+ "mode": "mock",
+ "gate": "phase7_ui",
+ "metrics": {
+  "ui_manual_checklist_passed": {
+   "value": true,
+   "n": 7,
+   "target": true,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "mode": "manual"
+  },
+  "formula_injection_unsanitized_cells": {
+   "value": 0,
+   "n": 3149,
+   "target": 0,
+   "op": "==",
+   "hard": true,
+   "pass": true,
+   "ci95": null,
+   "mode": "mock"
+  }
+ },
+ "checks": {
+  "sheets": [
+   "Companies",
+   "Taxonomy",
+   "Landscape",
+   "Business Models",
+   "Competitors",
+   "Review Queue",
+   "Run Report",
+   "Corrections Log"
+  ],
+  "all_8_sheets": true,
+  "checklist_verified_by": "Claude Code in the built-in browser (mock mode)",
+  "checklist_date": "2026-12-16"
+ },
+ "reports": [
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_093703_adversarial_mock.json"
+ ]
+}

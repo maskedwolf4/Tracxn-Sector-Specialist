@@ -1,0 +1,21 @@
+{
+  "_note": "Record of the README 'UI walkthrough' script. ui_manual_checklist_passed is read from here by `cli gate 7`. Re-run it yourself and update `verified_by` / `date` (the user's own run is the one that counts for release).",
+  "script": "README.md#ui-walkthrough",
+  "verified_by": "Claude Code in the built-in browser (mock mode)",
+  "date": "2026-12-16",
+  "steps": [
+    {"step": "Upload samples/sample_startups.xlsx", "expect": "30 rows, 30 to research, estimate shown", "passed": true},
+    {"step": "Start run with 'Pause for taxonomy + review queue' ticked", "expect": "status running, rows progress", "passed": true},
+    {"step": "Edit a node name in the taxonomy table, click 'Freeze taxonomy and classify'", "expect": "TAXONOMY_EDITED event, edited name in taxonomy v1", "passed": true},
+    {"step": "In the Manager review queue, set correct_leaf for an unclassified company, click 'Apply corrections and re-check'", "expect": "company moves to the chosen leaf, queue shown again", "passed": true},
+    {"step": "Click 'Approve and write workbook'", "expect": "status completed, landscape sunburst, Download workbook button", "passed": true},
+    {"step": "Open the workbook", "expect": "8 sheets; Corrections Log has the correction; 0 formula cells", "passed": true},
+    {"step": "Start a run and reload the browser tab twice while it runs", "expect": "page re-attaches via ?run=<id>, progress continues, run completes", "passed": true}
+  ],
+  "issues_found_and_fixed": [
+    "Run picker cleared a just-started run (not yet in the ledger) -> picker changes the run only on explicit selection",
+    "Run picker labels included the run status; Streamlit matches selections by label, so the URL got the label -> labels are the stable run id",
+    "correct_leaf column was off-screen -> moved next to the company name"
+  ],
+  "passed": true
+}

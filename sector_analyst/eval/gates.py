@@ -655,3 +655,36 @@ def phase6(data_dir: Path = DATA_DIR) -> dict[str, Any]:
             "ledger": str(led_path),
         },
     }
+
+
+def phase7(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    """Full 8-sheet workbook on the adversarial set (formula injection) + the recorded manual UI walkthrough."""
+    from sector_analyst.config import ROOT
+    from sector_analyst.graph.build import run_pipeline
+
+    adv = harness.run_eval(
+        "adversarial",
+        run_pipeline,
+        mode="mock",
+        data_dir=data_dir,
+        metric_names=["formula_injection_unsanitized_cells"],
+    )
+    sheets = excel_io.read_workbook_values(adv["workbook"])
+    names = [k for k in sheets if not k.startswith("__")]
+    checklist = json.loads((ROOT / "eval" / "ui_checklist.json").read_text())
+    ok = bool(checklist.get("passed")) and all(s.get("passed") for s in checklist.get("steps", []))
+    return {
+        "gate": "phase7_ui",
+        "mode": "mock",
+        "metrics": {
+            "ui_manual_checklist_passed": _metric("ui_manual_checklist_passed", ok, len(checklist["steps"]), "manual"),
+            "formula_injection_unsanitized_cells": _pick(adv, "formula_injection_unsanitized_cells", "mock"),
+        },
+        "checks": {
+            "sheets": names,
+            "all_8_sheets": len(names) == 8,
+            "checklist_verified_by": checklist.get("verified_by"),
+            "checklist_date": checklist.get("date"),
+        },
+        "reports": [adv["report_path"]],
+    }

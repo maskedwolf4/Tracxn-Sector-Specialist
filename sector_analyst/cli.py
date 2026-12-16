@@ -49,7 +49,7 @@ def cmd_run(a: argparse.Namespace) -> int:
     from sector_analyst.graph.build import run_pipeline
 
     if a.mode == "live" and not a.yes:
-        est = _estimate(a.input, a.assume_pricing or False, a.mode)
+        est = _estimate(a.input, a.assume_pricing or False, a.mode, a.ledger)
         from sector_analyst.config import load_settings
 
         if est["estimated_cost_usd"] > load_settings().guardrails.budget.require_confirmation_above_estimated_usd:
@@ -131,7 +131,26 @@ def cmd_resume_review(a: argparse.Namespace) -> int:
     return _report_run(a, rid)
 
 
-def _estimate(path: str, assume_pricing: bool, mode: str) -> dict:
+def _measured_cost_per_company(ledger_path: str | None, mode: str) -> tuple[float, str] | None:
+    """Cost per processed company of the latest completed run (>= 10 companies) in this ledger and mode."""
+    from sector_analyst.store.ledger import Ledger
+
+    if not ledger_path or not Path(ledger_path).exists():
+        return None
+    led = Ledger(ledger_path)
+    try:
+        for run in reversed(led.list_runs()):
+            if run["status"] != "completed" or run["mode"] != mode:
+                continue
+            n = sum(1 for c in led.companies(run["run_id"]) if c["status"] not in ("skipped_invalid", "skipped_budget"))
+            if n >= 10:
+                return led.total_spend(run["run_id"])["cost_usd"] / n, f"measured on run {run['run_id']}"
+    finally:
+        led.close()
+    return None
+
+
+def _estimate(path: str, assume_pricing: bool, mode: str, ledger_path: str | None = None) -> dict:
     from sector_analyst.config import load_settings
     from sector_analyst.guardrails.input import read_input
 
@@ -155,8 +174,13 @@ def _estimate(path: str, assume_pricing: bool, mode: str) -> dict:
     per = (
         (d["profiler_input_tokens"] + d["resolver_input_tokens"] + d["classifier_input_tokens"]) * tokens[w]["input"]
         + d["profiler_output_tokens"] * tokens[w]["output"]
-        + d["opinion_input_tokens"] * tokens[r]["input"]
+        + d["reasoner_calls_per_company"]
+        * (d["opinion_input_tokens"] * tokens[r]["input"] + d["reasoner_output_tokens"] * tokens[r]["output"])
     ) / 1e6 + d["searches_per_company"] * (search["tavily"] or 0)
+    measured = _measured_cost_per_company(ledger_path, mode)
+    if measured is not None:
+        per, how = measured
+        basis = f"{basis}; {how}"
     return {
         "rows": len(rows),
         "to_process": n,
@@ -169,7 +193,7 @@ def _estimate(path: str, assume_pricing: bool, mode: str) -> dict:
 
 
 def cmd_estimate(a: argparse.Namespace) -> int:
-    _print(_estimate(a.input, a.assume_pricing, a.mode))
+    _print(_estimate(a.input, a.assume_pricing, a.mode, a.ledger))
     return 0
 
 
@@ -237,6 +261,7 @@ def main(argv: list[str] | None = None) -> int:
     e.add_argument("input")
     e.add_argument("--mode", choices=modes, default="live")
     e.add_argument("--assume-pricing", action="store_true")
+    e.add_argument("--ledger", default=None, help="use the measured cost of the latest completed run in this ledger")
     e.set_defaults(fn=cmd_estimate)
     v = sub.add_parser("eval", help="run an eval set and score it")
     v.add_argument("--set", required=True, choices=["smoke", "dev", "standard", "scale", "adversarial"])

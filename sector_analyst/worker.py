@@ -106,6 +106,7 @@ def run_status(ledger_path: str | Path, run_id: str) -> dict[str, Any]:
             "taxonomy_version": run.get("taxonomy_version"),
             "meta": meta,
             "pid_alive": is_alive(meta.get("pid")),
+            "resuming": run["status"].startswith("awaiting") and is_alive(meta.get("resume_pid")),
             "recent_events": [
                 {k: e[k] for k in ("ts", "level", "code", "company_id", "detail")}
                 for e in led.events(run_id)[-15:]
@@ -114,3 +115,23 @@ def run_status(ledger_path: str | Path, run_id: str) -> dict[str, Any]:
         }
     finally:
         led.close()
+
+
+def resume_review(run_id: str, *, ledger_path: str | Path, decision: dict[str, Any] | None) -> int:
+    """Answer a paused run (taxonomy review or review queue) in the background; returns the pid."""
+    import json
+
+    args = [sys.executable, "-m", "sector_analyst.cli", "resume-review", run_id, "--ledger", str(ledger_path)]
+    if decision:
+        d = Path(ledger_path).parent / run_id
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f"decision_{len(list(d.glob('decision_*.json'))) + 1}.json"
+        f.write_text(json.dumps(decision, indent=2))
+        args += ["--file", str(f)]
+    log = Path(ledger_path).parent / f"{run_id}.log"
+    with log.open("ab") as fh:
+        proc = subprocess.Popen(args, cwd=ROOT, stdout=fh, stderr=subprocess.STDOUT, start_new_session=True)
+    led = Ledger(ledger_path)
+    led.set_run(run_id, meta={"resume_pid": proc.pid})  # status stays "awaiting_*" until the child picks it up
+    led.close()
+    return proc.pid
