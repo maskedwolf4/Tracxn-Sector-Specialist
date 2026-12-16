@@ -471,3 +471,59 @@ def phase4(data_dir: Path = DATA_DIR) -> dict[str, Any]:
         },
         "reports": [base["report_path"], rep["report_path"]],
     }
+
+
+def _opinion_spotcheck(ledger_path: str | Path, run_id: str, out: Path, n: int = 20) -> Path:
+    """Write n opinions with their evidence for the user's manual check (eval/data: gitignored)."""
+    led = Ledger(ledger_path)
+    names = {c["company_id"]: c["raw_name"] for c in led.companies(run_id)}
+    ops = sorted(led.outputs(run_id, "opinion").items())[:n]
+    lines = ["# Opinion spot check (mark any unsupported claim as a bug)", ""]
+    for cid, v in ops:
+        o = v["output"]
+        lines += [f"## {names.get(cid, cid)} — vc_score {o.get('vc_score')}", ""]
+        for key in ("bull_points", "bear_points", "risks"):
+            for c in o.get(key, []):
+                ev = c["evidence"][0]
+                lines.append(f"- **{key}**: {c['text']}  \n  > {ev['quote']} ({ev['url']})")
+        for k, sc in (o.get("sub_scores") or {}).items():
+            lines.append(f"- {k}: {sc.get('score')} — {sc.get('rationale', '')[:120]}")
+        lines.append("")
+    led.close()
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines))
+    return out
+
+
+def phase5(data_dir: Path = DATA_DIR) -> dict[str, Any]:
+    from sector_analyst.graph.build import run_pipeline
+
+    cas = _cassette("standard")
+    if cas.exists():
+        cas.unlink()
+    harness.run_eval(
+        "standard", run_pipeline, mode="mock", data_dir=data_dir, run_kwargs={"cassette": cas, "record": True}
+    )
+    rep = harness.run_eval("standard", run_pipeline, mode="replay", data_dir=data_dir, run_kwargs={"cassette": cas})
+    names = ["score_grounding", "competitor_validity", "insufficient_data_rate_obscure", "vc_score_top_company_auc"]
+    metrics = {k: _pick(rep, k, "replay") for k in names}
+    spot = _opinion_spotcheck(rep["ledger"], rep["run_id"], data_dir / "opinion_spotcheck.md")
+    led = Ledger(rep["ledger"])
+    ops = [v["output"] for v in led.outputs(rep["run_id"], "opinion").values()]
+    led.close()
+    claims = [c for o in ops for k in ("bull_points", "bear_points", "risks") for c in o.get(k, [])]
+    return {
+        "gate": "phase5_analysts",
+        "mode": "replay",
+        "metrics": metrics,
+        "checks": {
+            "opinions": len(ops),
+            "vc_score_none": sum(1 for o in ops if o.get("vc_score") is None),
+            "claims_without_evidence": sum(1 for c in claims if not c.get("evidence")),
+            "spotcheck_file": str(spot),
+            "status_counts": rep["status_counts"],
+            "spend": rep["spend"],
+            "manual_spot_check": "pending user review (Open questions)",
+        },
+        "reports": [rep["report_path"]],
+    }

@@ -12,7 +12,7 @@ Claude Code: update this file after every task. Keep entries short and factual.
 | 2 | Thin vertical slice | done | pass (replay/fault/mock) | 2026-12-16 |
 | 3 | Scale layer | done | pass (replay/fault/outage) | 2026-12-16 |
 | 4 | Industry, taxonomy, classification | done | pass (mock/replay) | 2026-12-16 |
-| 5 | Business model, competitors, opinion | not started | — | — |
+| 5 | Business model, competitors, opinion | done | pass (replay; 1 soft metric fails, see notes) | 2026-12-16 |
 | 6 | Review loop and feedback memory | not started | — | — |
 | 7 | Streamlit UI and full workbook | not started | — | — |
 | 8 | Release hardening | not started | — | — |
@@ -27,6 +27,7 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 - [ ] Run `python -m sector_analyst.cli build-testset --source url` once to download the real yc-oss data (free, no key) and re-run the gates on it; all current numbers use the offline synthetic stand-in
 - [ ] Hand-label ~30 summary/truth pairs for judge calibration (Phase 1): `cli judge-pairs` (Phase 2) writes `eval/data/judge_calibration_todo.json`; set `human: true/false` and save as `eval/judge_calibration.json`. Until then `summary_consistency` is informational (uncalibrated)
 - [ ] Live gate runs (never run here): `eval --set dev --mode live` (Phase 2) and `eval --set standard --mode live` (Phase 3) once keys and pricing are set
+- [ ] Phase 5 manual spot check: read the 20 opinions in `eval/data/opinion_spotcheck.md`; any unsupported claim is a bug
 - [ ] Approve the frozen taxonomy on the dev set (Phase 4): `run eval/data/dev_input.xlsx -o dev.xlsx --review-taxonomy`, edit `runs/<run_id>/taxonomy_proposed.json`, then `approve-taxonomy <run_id> --file ...`
 - [ ] Config pattern `act as (an? )?(?!analyst)` in `guardrails.json` also matches "act as an analyst" (regex backtracking). Suggest `act as (?!an? analyst)(an? )?`. Not changed (user-owned config).
 
@@ -66,6 +67,13 @@ Status values: `not started`, `in progress`, `gate failed`, `done`.
 | 2026-12-16 | Cards (which quote web text) go to global LLM steps as `<untrusted_source>` blocks (`CardDoc`), never in the payload | hard rule 3 |
 | 2026-12-16 | Per-company wall-clock budget restarts per stage (`budget.start_company`) | reduce stages run minutes after the map step; the 180 s per-company clock would otherwise trip |
 | 2026-12-16 | `config/scoring.json` gained `taxonomy_qa.near_duplicate_cosine` (informational report only) | guardrail audit forbids hardcoded thresholds |
+| 2026-12-16 | Sub-scores are re-grounded in code (`scoring.ground_subscore`): every evidence quote must be found in text fetched from that exact URL, count ≥ `guardrails.scores.min_evidence_items`; market size may not cite the company's own domain. Unsupported opinion claims are dropped, not kept | "no evidence, no claim" enforced outside the LLM |
+| 2026-12-16 | `vc_score` = rubrics.composite formula over available sub-scores (weights renormalised), `None` below 4; Python `round` (half to even) | computed in code, never by the LLM |
+| 2026-12-16 | Market-size research runs once per taxonomy leaf (ledger `market_docs:<leaf>`), shared by the leaf's companies | cost: one search per leaf, not per company |
+| 2026-12-16 | Competitors = up to 4 same-leaf peers (embedding-nearest) + names parsed from competitor/alternatives pages; dropped unless the domain resolves, not self, not duplicate; LLM only scores differentiation | deterministic validity checks |
+| 2026-12-16 | Analyst outputs keyed by input hash incl. leaf + classification `taxonomy_version`; BM ∥ competitors run in one superstep (separate state keys), opinion joins both | stale-only recompute in Phase 6; no state-key conflicts |
+| 2026-12-16 | Simulated market-size search also matches product phrases (`sim_web.search`) | leaf names are product phrases; only market-size queries affected, Phase 2/3 untouched |
+| 2026-12-16 | New tuning knobs in `config/scoring.json`: `business_model`, `competitor`, `opinion` | no hardcoded values |
 
 ## Deviations from plan
 | Date | What changed | Why | Approved by |
@@ -150,6 +158,18 @@ Command: `python -m sector_analyst.cli gate 4` → `GATE PASS` (report `eval/rep
 
 Checks: taxonomy v1 via `cluster_then_label` (N=250 > 150), 16 leaves, 6 unclassified (`needs_review` + `LOW_CLASSIFICATION_CONFIDENCE`), replay leaf agreement 1.0. On the 60-row dev set the single-pass path ran and QA refined v1 → v2, reclassifying only the 7 affected companies. Interrupt → edit → approve covered by `test_review_interrupt_then_approve_with_edit`; invalid edits rejected (`test_invalid_edit_is_rejected_and_proposal_kept`).
 
+### Phase 5 — `phase5_analysts` (replay, 2026-12-16)
+Command: `python -m sector_analyst.cli gate 5` → `GATE PASS` (all hard metrics; report `eval/reports/20261216_090615_gate_phase5_replay.json`). Standard set (250), mock+record then replay. pytest 117 passed.
+
+| Metric (replay) | Target | Value | n | Hard | Pass |
+|---|---|---|---|---|---|
+| score_grounding (independent re-check of quotes vs stored text) | >= 0.98 | 1.0 [0.9966, 1.0] | 1113 scores | yes | PASS |
+| competitor_validity (real domain, not self, deduped) | >= 0.9 | 1.0 | 1382 | yes | PASS |
+| insufficient_data_rate_obscure | > 0 | 0.263 | 528 scores | yes | PASS |
+| vc_score_top_company_auc | >= 0.6 | 0.322 | 118 pairs | no | FAIL (uninformative offline, see below) |
+
+Checks: 250 opinions, 42 with `vc_score=None` (fewer than 4 grounded sub-scores), 0 claims without evidence. Why the AUC fails: in the synthetic world `top_company` is sampled at random among large active companies and is independent of every signal the analysts can observe, so there is nothing to rank (16 positives); not tuned. Re-measure on the real yc-oss data. Manual spot check of 20 opinions written to `eval/data/opinion_spotcheck.md` (pending user).
+
 ## Cost and latency log
 | Date | Set | Mode | Rows | Total cost | p50 cost/company | p50 / p95 latency | Notes |
 |---|---|---|---|---|---|---|---|
@@ -157,6 +177,7 @@ Checks: taxonomy v1 via `cluster_then_label` (N=250 > 150), 16 leaves, 6 unclass
 | 2026-12-16 | scale (1000) | replay | 1000 | $33.46 (placeholder prices) | $0.0326 | p50 0.23 s / p95 2.68 s | 77 s wall, 8 concurrent |
 
 ## Known issues
+- `vc_score_top_company_auc` (soft) = 0.32 offline: no signal in the synthetic world (see Phase 5). Expect a meaningful value only on real data.
 - `fault_tolerance_completion` at scale is 0.982, just above 0.98: 18/1000 rows exhaust every fallback under the injected fault rates (mostly LLM retries + fallback model + repair all hit). Not tuned to pass; watch in Phase 8.
 - Forced-outage runs abort after `max_consecutive_failed_companies` (25) and mark the remainder `failed` + `PROVIDER_FAILURE` (terminal, by design).
 - Smoke set (12 rows) cannot meet `max_single_batch_share` 0.15: 25% recent rows from 2 batches = 3 rows, so one batch holds ≥ 2/12 = 0.167. Infeasible by construction; not a gate metric. Larger sets pass.

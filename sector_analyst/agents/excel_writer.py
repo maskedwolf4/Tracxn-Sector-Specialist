@@ -18,6 +18,7 @@ from sector_analyst.resilience.retry import ProviderError
 from sector_analyst.store import taxonomy as tax_store
 from sector_analyst.tools import excel_io
 
+ANALYSIS_SCORES = ("market", "model", "capital_efficiency", "differentiation", "traction", "risk_profile")
 COMPANY_COLS = [
     "row",
     "input_name",
@@ -32,6 +33,14 @@ COMPANY_COLS = [
     "duplicate_of",
     "leaf_id",
     "taxonomy_version",
+    "business_model",
+    *(f"score_{k}" for k in ANALYSIS_SCORES),
+    "vc_score",
+    "competitors",
+    "bull_points",
+    "bear_points",
+    "risks",
+    "opinion_label",
 ]
 
 
@@ -47,6 +56,10 @@ def companies_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
     profiles = led.outputs(run_id, "profile")
     res = led.outputs(run_id, "resolve")
     cls = led.outputs(run_id, "classify")
+    bms = led.outputs(run_id, "business_model")
+    comps = led.outputs(run_id, "competitors")
+    ops = led.outputs(run_id, "opinion")
+    na = ctx.settings.guardrails.excel["insufficient_data_text"]
     rows = []
     for c in led.companies(run_id):
         cid = c["company_id"]
@@ -70,9 +83,42 @@ def companies_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
                 c.get("duplicate_of"),
                 k.get("leaf_id"),
                 k.get("taxonomy_version"),
+                *_analysis_cells(
+                    (bms.get(cid) or {}).get("output"),
+                    (comps.get(cid) or {}).get("output"),
+                    (ops.get(cid) or {}).get("output"),
+                    na,
+                ),
             ]
         )
     return COMPANY_COLS, rows
+
+
+def _analysis_cells(bm: dict | None, comp: dict | None, op: dict | None, na: str) -> list[Any]:
+    """Scores show the rubric value or 'Insufficient data'; claims are 'text [url]' so every cell cites a source."""
+    if not (bm or comp or op):
+        return [None] * (len(ANALYSIS_SCORES) + 7)
+    subs = (op or {}).get("sub_scores") or {
+        "market": (bm or {}).get("market_size"),
+        "model": (bm or {}).get("sustainability"),
+        "capital_efficiency": (bm or {}).get("capital_efficiency"),
+        "differentiation": (comp or {}).get("differentiation"),
+    }
+
+    def claims(key: str) -> list[str]:
+        return [f"{c['text']} [{c['evidence'][0]['url']}]" for c in (op or {}).get(key, [])]
+
+    score = lambda k: (subs.get(k) or {}).get("score") or na  # noqa: E731
+    return [
+        (bm or {}).get("primary_model"),
+        *[score(k) for k in ANALYSIS_SCORES],
+        (op or {}).get("vc_score") or na,
+        [f"{x['name']} ({x['domain']})" for x in (comp or {}).get("competitors", [])],
+        claims("bull_points"),
+        claims("bear_points"),
+        claims("risks"),
+        (op or {}).get("label"),
+    ]
 
 
 def run_report_sheet(ctx: Any, extra: dict[str, Any] | None = None) -> tuple[list[str], list[list[Any]]]:
@@ -202,7 +248,57 @@ def landscape_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
     return cols, rows
 
 
-SHEET_BUILDERS: dict[str, Any] = {"Taxonomy": taxonomy_sheet, "Landscape": landscape_sheet}
+def business_models_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
+    """Node-level aggregation (code, not LLM): model mix and average ratings per taxonomy leaf."""
+    cols = [
+        "leaf_id",
+        "companies",
+        "top_models",
+        "avg_sustainability",
+        "avg_market_size",
+        "avg_capital_efficiency",
+        "insufficient_data_scores",
+        "companies_with_scores",
+    ]
+    cls = _classified(ctx)
+    by_leaf: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for cid, v in ctx.ledger.outputs(ctx.run_id, "business_model").items():
+        if v.get("output") and cid in cls:
+            by_leaf[cls[cid]["leaf_id"]].append(v["output"])
+    rows = []
+    for lf, items in sorted(by_leaf.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+
+        def avg(key: str, items: list[dict[str, Any]] = items) -> float | None:
+            vals = [i[key]["score"] for i in items if (i.get(key) or {}).get("score") is not None]
+            return round(sum(vals) / len(vals), 2) if vals else None
+
+        keys = ("sustainability", "market_size", "capital_efficiency")
+        missing = sum(1 for i in items for k in keys if (i.get(k) or {}).get("score") is None)
+        mix = Counter(i["primary_model"] for i in items).most_common(3)
+        scored = sum(1 for i in items if any((i.get(k) or {}).get("score") is not None for k in keys))
+        rows.append([lf, len(items), ", ".join(f"{m} ({n})" for m, n in mix), *(avg(k) for k in keys), missing, scored])
+    return cols, rows
+
+
+def competitors_sheet(ctx: Any) -> tuple[list[str], list[list[Any]]]:
+    cols = ["company_id", "company", "competitor", "competitor_domain", "relation", "source", "differentiation"]
+    names = {c["company_id"]: c["raw_name"] for c in ctx.ledger.companies(ctx.run_id)}
+    na = ctx.settings.guardrails.excel["insufficient_data_text"]
+    rows = []
+    for cid, v in sorted(ctx.ledger.outputs(ctx.run_id, "competitors").items()):
+        o = v.get("output") or {}
+        d = (o.get("differentiation") or {}).get("score") or na
+        for x in o.get("competitors", []):
+            rows.append([cid, names.get(cid, cid), x["name"], x["domain"], x["relation"], x["source"], d])
+    return cols, rows
+
+
+SHEET_BUILDERS: dict[str, Any] = {
+    "Taxonomy": taxonomy_sheet,
+    "Landscape": landscape_sheet,
+    "Business Models": business_models_sheet,
+    "Competitors": competitors_sheet,
+}
 
 
 @agent_guard("excel")

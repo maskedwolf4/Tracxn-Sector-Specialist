@@ -206,7 +206,9 @@ class SimWeb:
         if "market size" in q:
             for sub in self.by_sub:
                 market = sub.split(" -> ")[-1].lower()
-                if fuzz.partial_ratio(market, name.lower()) >= 85 and (mp := self._market_page(sub)):
+                terms = [market, *(p.lower() for p in sim_world.SECTORS[sub]["products"])]
+                hit = any(fuzz.partial_ratio(t, name.lower()) >= 85 for t in terms)
+                if hit and (mp := self._market_page(sub)):
                     results.append({"url": mp[0], "title": mp[1], "snippet": re.sub("<[^>]+>", " ", mp[2])[-160:]})
             return results[:max_results] or self._noise(max_results)
         for kind, ent, _score in self._match(name):

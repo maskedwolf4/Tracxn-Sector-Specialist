@@ -36,5 +36,20 @@
   "taxonomy_qa": {
     "near_duplicate_cosine": 0.98,
     "_note": "cards this similar in different leaves are reported as near-duplicates (informational)"
+  },
+  "business_model": {
+    "market_pages_per_leaf": 2
+  },
+  "competitor": {
+    "max_competitors": 8,
+    "max_same_node_peers": 4,
+    "competitor_pages": 2,
+    "query_variants": [
+      "\"{name}\" competitors",
+      "\"{name}\" alternatives"
+    ]
+  },
+  "opinion": {
+    "max_claims_per_list": 3
   }
 }

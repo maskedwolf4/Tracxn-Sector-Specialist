@@ -1,0 +1,76 @@
+{
+ "set": "gate_phase5",
+ "mode": "replay",
+ "gate": "phase5_analysts",
+ "metrics": {
+  "score_grounding": {
+   "value": 1.0,
+   "n": 1113,
+   "target": 0.98,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9966,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "competitor_validity": {
+   "value": 1.0,
+   "n": 1382,
+   "target": 0.9,
+   "op": ">=",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.9972,
+    1.0
+   ],
+   "mode": "replay"
+  },
+  "insufficient_data_rate_obscure": {
+   "value": 0.2633,
+   "n": 528,
+   "target": 0.0,
+   "op": ">",
+   "hard": true,
+   "pass": true,
+   "ci95": [
+    0.2275,
+    0.3024
+   ],
+   "mode": "replay"
+  },
+  "vc_score_top_company_auc": {
+   "value": 0.322,
+   "n": 118,
+   "target": 0.6,
+   "op": ">=",
+   "hard": false,
+   "pass": false,
+   "ci95": null,
+   "mode": "replay"
+  }
+ },
+ "checks": {
+  "opinions": 250,
+  "vc_score_none": 42,
+  "claims_without_evidence": 0,
+  "spotcheck_file": "/home/meet-wadekar/Desktop/Projects/traxcn/eval/data/opinion_spotcheck.md",
+  "status_counts": {
+   "needs_review": 26,
+   "ok": 221,
+   "ok_degraded": 3
+  },
+  "spend": {
+   "cost_usd": 15.99358539,
+   "tokens": 1897369,
+   "calls": 3077
+  },
+  "manual_spot_check": "pending user review (Open questions)"
+ },
+ "reports": [
+  "/home/meet-wadekar/Desktop/Projects/traxcn/eval/reports/20261216_090615_standard_replay.json"
+ ]
+}

@@ -19,7 +19,7 @@ from langgraph.types import Command, Send
 
 from sector_analyst.agents import excel_writer
 from sector_analyst.config import ROOT, load_settings
-from sector_analyst.graph import reduce_taxonomy
+from sector_analyst.graph import reduce_analysis, reduce_taxonomy
 from sector_analyst.graph.company_subgraph import process_company
 from sector_analyst.graph.state import GraphState
 from sector_analyst.guardrails.budget import Budget
@@ -128,7 +128,9 @@ def build_graph(
     g.add_conditional_edges("shard_dispatcher", route_shard, ["company", "finalize_map"])
     g.add_edge("company", "shard_commit")
     g.add_edge("shard_commit", "shard_dispatcher")
-    reduce_taxonomy.add_to_graph(g, ctx, "finalize_map", "excel_writer")
+    g.add_node("analysis_start", lambda state: {})  # join point: taxonomy QA loop exits here
+    reduce_taxonomy.add_to_graph(g, ctx, "finalize_map", "analysis_start")
+    reduce_analysis.add_to_graph(g, ctx, "analysis_start", "excel_writer")
     g.add_edge("excel_writer", END)
     return g.compile(checkpointer=checkpointer)
 
