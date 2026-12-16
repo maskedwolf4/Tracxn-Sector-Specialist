@@ -17,12 +17,15 @@ from typing import Any
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+from dotenv import load_dotenv
 
 from sector_analyst import worker
 from sector_analyst.cli import _estimate
 from sector_analyst.config import ROOT, load_settings
 from sector_analyst.guardrails.input import read_input
 from sector_analyst.store.ledger import Ledger
+
+load_dotenv(ROOT / ".env")  # API keys for live runs (worker processes inherit them); exported variables win
 
 UI_DIR = Path(os.environ.get("SECTOR_ANALYST_UI_DIR") or ROOT / "runs" / "ui")  # env override: tests
 LEDGER = UI_DIR / "ledger.db"

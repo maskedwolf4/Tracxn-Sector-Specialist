@@ -281,4 +281,9 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    from dotenv import load_dotenv
+
+    from sector_analyst.config import ROOT
+
+    load_dotenv(ROOT / ".env")  # API keys; already-exported variables win
     raise SystemExit(main())

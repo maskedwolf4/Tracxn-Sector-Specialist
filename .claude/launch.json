@@ -4,8 +4,36 @@
     {
       "name": "streamlit",
       "runtimeExecutable": ".venv/bin/streamlit",
-      "runtimeArgs": ["run", "app.py", "--server.headless", "true", "--server.port", "8501", "--browser.gatherUsageStats", "false"],
+      "runtimeArgs": [
+        "run",
+        "app.py",
+        "--server.headless",
+        "true",
+        "--server.port",
+        "8501",
+        "--browser.gatherUsageStats",
+        "false"
+      ],
       "port": 8501
+    },
+    {
+      "name": "streamlit-demo",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "SECTOR_ANALYST_UI_DIR=runs/demo",
+        ".venv/bin/streamlit",
+        "run",
+        "app.py",
+        "--server.headless",
+        "true",
+        "--server.port",
+        "8502",
+        "--browser.gatherUsageStats",
+        "false",
+        "--theme.base",
+        "light"
+      ],
+      "port": 8502
     }
   ]
 }
