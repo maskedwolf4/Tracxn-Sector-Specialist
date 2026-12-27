@@ -1,13 +1,44 @@
 # Sector Analyst Agent
 
-A multi-agent LangGraph system that does the job of a Tracxn **Sector Specialist** (see `jd.md`):
-give it a spreadsheet of startup names and it returns a researched, classified and rated Excel workbook —
-company profiles, an industry → market → sector taxonomy, a landscape view, business-model ratings,
-competitors, an evidence-backed investment opinion per company, and a manager-style review queue.
+**Tracxn rejected me for an AI Product Strategist role. So I built an AI agent that does the job of another role
+on the same careers page: Sector Specialist.**
+
+[![Demo preview: click to watch the full video](docs/demo.gif)](docs/demo.mp4)
+
+▶️ **[Watch the full video (2:19, with sound)](docs/demo.mp4)**
+
+Give it a spreadsheet of startup names. A multi-agent LangGraph system researches every company, sorts them into an
+industry → market → sector taxonomy, rates them, and hands back an Excel workbook, with a human in the loop before
+anything is final.
+
+> The demo runs in the offline simulator: the companies, web pages and prices in it are synthetic. This is a personal
+> portfolio project, not affiliated with or endorsed by Tracxn.
+
+## What you see in the video
+
+| Step | On screen | Where it lives |
+|---|---|---|
+| 1 | Start with just a list of startup names | `app.py`, `samples/sample_startups.xlsx` |
+| 2 | Input is validated and costed before anything runs | `guardrails/input.py`, `guardrails/budget.py` |
+| 3 | Agents research every company in parallel | `graph/company_subgraph.py`, `agents/researcher.py` |
+| 4 | The AI proposes a market taxonomy | `agents/taxonomy_proposer.py` |
+| 5 | You edit the taxonomy before it is frozen | `graph/reduce_taxonomy.py`, `store/taxonomy.py` |
+| 6 | A "manager" agent flags questionable rows, with reasons | `agents/reviewer.py` |
+| 7 | You correct a mistake in one click, and the fix is remembered | `graph/review.py`, `store/corrections.py` |
+| 8 | Only the corrected company is re-analysed | `graph/reduce_analysis.py`, `store/ledger.py` |
+| 9 | Approve, and the 8-sheet workbook is written | `agents/excel_writer.py` |
+| 10–11 | Market landscape, then download | `app.py` |
+
+Paths are inside `sector_analyst/` except `app.py` and `samples/`. To try it yourself, go to [Install](#install) and
+then the [UI walkthrough](#ui-walkthrough), which follows the same steps.
+
+## Why you can trust the output
 
 It is built to be **safe to trust**: every field and score carries a verbatim quote from a page it fetched (or
 says `Insufficient data`), web text is treated as untrusted data, budgets are hard stops, every row ends in a
 terminal status, and a run can be killed and resumed without re-paying.
+
+Each responsibility in the job description (`jd.md`) maps to an agent:
 
 | JD responsibility | Agent(s) | Output |
 |---|---|---|
@@ -44,7 +75,7 @@ Key properties
   budgets, caching, retries, circuit breakers and a fallback chain from `config/fallbacks.json`.
 - **SQLite ledger** is the source of truth (`runs`, `companies`, `stage_outputs`, `events`, `cache`); outputs are
   keyed by input hashes, so resume and re-runs only recompute what changed.
-- **Four provider modes**: `live` (OpenAI + Tavily), `mock` (deterministic offline simulator of the web and the
+- **Four provider modes**: `live` (OpenAI or Groq, plus Tavily), `mock` (deterministic offline simulator of the web and the
   LLM), `replay` (recorded cassettes) and `fault` (replay plus injected timeouts / 429 / 5xx / bad JSON).
 
 ## Install
@@ -126,7 +157,9 @@ Tests and lint:
 
 ## Live mode (costs money)
 
-1. Put `OPENAI_API_KEY` and `TAVILY_API_KEY` in your environment (see `.env.example`; never commit `.env`).
+1. Copy `.env.example` to `.env` and fill in `TAVILY_API_KEY` plus one LLM key: `OPENAI_API_KEY`, or `GROQ_API_KEY`
+   if you have no OpenAI credits (used only when the OpenAI key is empty; embeddings then fall back to TF-IDF).
+   Never commit `.env`.
 2. Fill `pricing_usd_per_1m_tokens` and `search_pricing_usd_per_request` in `config/models.json` and confirm the
    model IDs there are current. Live runs refuse to start while pricing is null.
 3. Estimate first, then run with a cap: `run INPUT.xlsx -o OUT.xlsx --mode live --max-cost 5`.
@@ -152,24 +185,6 @@ guardrails and plumbing work end to end, not real-world research accuracy. One s
 offline (`vc_score_top_company_auc`: the synthetic "top company" label carries no signal). Full tables, decisions
 and open questions are in `PROGRESS.md`.
 
-## 5-minute demo script
-
-1. **The problem (30 s).** Open `jd.md`: a sector specialist defines industries, builds a market taxonomy, profiles
-   startups, compares business models and competitors, and gives an opinion. Open `samples/sample_startups.xlsx`:
-   30 names, nothing else.
-2. **Run it (1 min).** `streamlit run app.py`, upload the sample, point at the cost estimate and the budget cap,
-   tick the review box, start. While it runs, say what happens per company: resolve the domain, research, extract
-   only fields with a quote, validate.
-3. **Human in the loop (1.5 min).** Rename a taxonomy node and freeze it. In the manager review queue, show why each
-   row is there (reason codes), move an unclassified company to a leaf and re-check: only that company's analysis
-   is recomputed.
-4. **The output (1.5 min).** Download the workbook. Companies: every value has an evidence URL. Business Models /
-   Competitors: per-leaf aggregates, competitors with real domains. Open one opinion: each bull/bear point quotes a
-   page, the VC score is computed in code, and scores without enough evidence say `Insufficient data`.
-5. **Why it's trustworthy (30 s).** `PROGRESS.md` → Gate results: kill-and-resume at 1,000 rows gives identical
-   output at no extra cost; injected pages, formula payloads and fake names are caught; every number is labelled
-   mock / replay / fault.
-
 ## Tracing (optional)
 
 LLM calls go through LangChain, so LangSmith tracing works without code changes: set `LANGSMITH_TRACING=true` and
@@ -192,5 +207,11 @@ sector_analyst/
 app.py          Streamlit UI
 config/         guardrails, fallbacks, models, rubrics, scoring knobs, seed taxonomy
 prompts/        one versioned prompt per LLM agent
-eval/           metrics.json, test-set spec, crosswalk, reports/
+eval/           metrics.json, test-set spec, crosswalk, reports/ (only the cited gate reports are committed)
+docs/           demo video and preview
 ```
+
+## Credits
+
+- Built with [Claude Code](https://claude.com/claude-code), working from the rules in `CLAUDE.md`.
+- Music in the video: Cartoon, Jéja - On & On (feat. Daniel Levi) [NCS Release]. Music provided by NoCopyrightSounds.
